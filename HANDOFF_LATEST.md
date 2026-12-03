@@ -1,5 +1,10 @@
 # GH3 Chart Studio — 0.18.11 handoff
 
+## Proposed, unreleased Dec. 3 Facelift Pack cleanup fix
+
+Latest user `cleanup.log`: 27/27 selected exports succeeded, but 8 more of the 35 were skipped. Four MIDI source charts contain unsupported guitar SysEx; four .chart files contain odd meters such as 7/8, 3/8 and 15/16. This branch adds two default-off options in Clean songs/Prepare songs. An opted-in guitar SysEx removal retains playable notes and timing but may lose gameplay modifiers. An opted-in odd-meter normalization maps unsupported meters to 4/4, retains note/phrase tick positions and tempo, but changes bar lines and potentially meter-based HOPO/phrase behavior. Both are explicit compromises, not verified equivalents. Each records a cleanup change and warnings; originals remain untouched. Focused regression tests are added. Do not mark these eight songs game-compatible until real TheGHOST/Dolphin play-testing, especially rhythm, HOPOs and Star Power, is successful.
+
+
 ## Pending compatibility fix review — Dec 3 cleanup log
 
 The user's latest run exported 27 selected songs with zero failures and skipped eight blocked songs (not processed). Four blocked MIDI songs carry guitar SysEx messages: Stick Stickly, Aesthetics of Hate, Fat Kid, Frankenstein. Four blocked .chart songs have meters with no exact integer-quarter equivalent: Selkies, Dyers Eve, Trapped Under Ice, Ted Nugent Guitar Battle.
