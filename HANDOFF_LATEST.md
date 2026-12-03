@@ -1,5 +1,17 @@
 # GH3 Chart Studio — 0.18.11 handoff
 
+## Unreleased proposed fix: Facelift Pack 1's eight skipped songs
+
+Source evidence: user's cleanup.log on Dec 3, 2026; last batch exported 27 of 27 selected, with eight more songs deliberately skipped. Four skipped .mid files contain unsupported guitar SysEx; four .chart files contain 7/8, 3/8 or 15/16 meter signatures. Earlier 0.18.9 changes successfully addressed invalid MIDI data bytes, malformed chart events, and most Ogg metadata/frame issues. Successful file export does not yet certify TheGHOST or Dolphin gameplay.
+
+Branch `fix/reviewed-sysex-odd-meter-cleanup` adds two **default OFF** controls to existing Clean songs/Prepare songs workspace:
+- Allow reviewed MIDI SysEx removal: discard unsupported messages from guitar MIDI input while preserving note positions, tempo, and phrase positions; warn that forced HOPO/tapping gameplay intent may be lost.
+- Allow reviewed odd-meter conversion to 4/4: preserve note/phrase tick positions and BPM, while intentionally changing bar grouping. This is NOT equivalent to accurate 7/8 or 15/16 representation; measure-dependent HOPO/Star Power and TheGHOST behavior may differ. Review source and output before bulk use.
+Every adjustment is listed among planned cleanup changes and included in the generated validation report. Original files remain untouched.
+
+New focused regression tests in `tests/test_pack_tolerance.py` verify the opt-in boundaries and note/tempo preservation. Windows CI and real 8-song/Dolphin acceptance remain outstanding. Do NOT automatically enable either setting in future updates. Confirm the effect of lost SysEx mechanics and altered bar groupings before using the exported songs in a final ISO.
+
+
 Prepared December 3, 2026 (0.18.11/0.18.10/0.18.9/0.18.8/0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
 Claude). Give the next assistant this file and GH3_Chart_Studio_v0_18_6.zip, or
 point it at the GitHub repo below. The ZIP's repository.bundle holds the full
