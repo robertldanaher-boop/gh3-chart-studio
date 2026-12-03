@@ -79,6 +79,10 @@ class CleanerPanel(QWidget):
         self.status=QLabel('Step 1 · Choose a folder. Charts, audio and metadata are matched inside each song folder.');self.status.setWordWrap(True);self.status.setObjectName('nextStep');outer.addWidget(self.status)
         row=QHBoxLayout();outer.addLayout(row)
         self.open_output=QPushButton('Open results / logs');self.open_output.clicked.connect(self.open_folder);row.addWidget(self.open_output)
+        # Offered when checked songs are blocked: export the rest and record why the others were skipped.
+        self.skip_button=QPushButton('Skip blocked songs and export the rest');self.skip_button.clicked.connect(self.skip_blocked_and_export)
+        self.skip_button.setToolTip('Blocked songs are not exported; each one and its reason is listed in Results and cleanup.log.')
+        self.skip_button.hide();row.addWidget(self.skip_button)
         self.export_button=QPushButton('Start cleaning');primary(self.export_button);self.export_button.clicked.connect(self.browse_export);row.addWidget(self.export_button,1)
         self.table.itemChanged.connect(self.selection_changed);self.selection_changed()
     def inspection_options(self):
@@ -96,6 +100,7 @@ class CleanerPanel(QWidget):
             for i in range(len(self.rows)):
                 if not self.table.isRowHidden(i):self.table.selectRow(i);break
     def selection_changed(self,*args):
+        if hasattr(self,'skip_button'):self.skip_button.hide()  # the offer was for the previous selection
         checked=sum(self.table.item(i,0) is not None and self.table.item(i,0).checkState()==Qt.Checked for i in range(len(self.rows)))
         blocked=sum(bool(r['errors']) for r in self.rows)
         self.selection_summary.setText(f'{checked} checked of {len(self.rows)} • {blocked} blocked / need help • Selection applies to the whole queue')
@@ -136,7 +141,7 @@ class CleanerPanel(QWidget):
                 item=QTableWidgetItem(value);item.setToolTip(value)
                 if col==3:item.setForeground(QBrush(QColor('#ffb4a8' if row['errors'] else '#86dfba')))
                 self.table.setItem(index,col,item)
-        self.table.blockSignals(False)
+        self.table.blockSignals(False);self.skip_button.hide()
         self.render_song_info()
         if self.rows:self.table.selectRow(0)
         self.show_details();self.selection_changed();self.filter_rows()
@@ -255,10 +260,36 @@ class CleanerPanel(QWidget):
         if not any(self.table.item(i,0).checkState()==Qt.Checked for i in range(len(self.rows))):self.status.setText('No songs checked. Click Select all or check individual rows.');return
         if not self.approve.isChecked():self.status.setText('Check the review approval above, then use the export button.');return
         if not self.output_path.text().strip():self.status.setText('Set an output folder using Change output folder.');return
+        checked=[row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked]
+        blocked=[row for row in checked if row['errors'] or row['song'] is None]
+        if blocked:
+            self.show_blocked(blocked,len(checked)-len(blocked));return
         self.export_to(Path(self.output_path.text().strip()))
-    def export_to(self,path):
+    def show_blocked(self,blocked,ready):
+        """List checked songs that cannot export, with reasons, and offer to skip them."""
+        lines=[f'{len(blocked)} checked '+('song cannot' if len(blocked)==1 else 'songs cannot')+' be exported as they are:','']
+        for row in blocked:
+            lines+=['CANNOT EXPORT: '+(row['metadata'].get('Name') or Path(row['path']).parent.name),
+                    '  '+'; '.join(row['errors'] or ['No parsed chart is available']),'  '+row['path'],'']
+        lines.append('Fix a song (for example Edit song details…, choose its audio, or review timing) and it becomes ready, '
+                     'or skip these and export the rest. Skipped songs and their reasons are recorded in cleanup.log.')
+        self.results.setPlainText('\n'.join(lines));self.detail_tabs.setCurrentWidget(self.results)
+        if ready:
+            self.skip_button.setText(f'Skip {len(blocked)} and export {ready}');self.skip_button.show()
+            self.status.setText(f'{len(blocked)} of the checked songs cannot be exported (reasons in Results). '
+                                f'Fix them, or click "Skip {len(blocked)} and export {ready}".')
+        else:
+            self.skip_button.hide()
+            self.status.setText('None of the checked songs can be exported yet (reasons in Results). Fix them or check other songs.')
+    def skip_blocked_and_export(self):
+        self.skip_button.hide()
+        if self.owner.busy() or not self.output_path.text().strip():return
+        self.export_to(Path(self.output_path.text().strip()),skip_blocked=True)
+    def export_to(self,path,skip_blocked=False):
         if self.owner.busy() or not self.approve.isChecked():return
         selected=[row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked]
+        skipped=[row for row in selected if row['errors'] or row['song'] is None] if skip_blocked else []
+        selected=[row for row in selected if row not in skipped]
         if not selected:self.status.setText('Check at least one song.');return
         path=Path(path).resolve()
         if path==self.root or path.is_relative_to(self.root):self.status.setText('Cannot start: output must be outside the scanned source folder. Change output folder above.');return
@@ -266,19 +297,21 @@ class CleanerPanel(QWidget):
         self.status.setText(f'Starting cleanup of {len(selected)} checked songs. Output: {path}')
         def ready(results):
             self.last_output=Path(path) if (Path(path)/'cleanup_summary.json').exists() else None
-            self.status.setText(f'Export finished: {sum(r["status"]=="exported" for r in results)} exported, {sum(r["status"]=="failed" for r in results)} failed; {len(selected)-len(results)} unprocessed. Open results & logs for details.')
+            done=[r for r in results if r['status']!='skipped']
+            self.status.setText(f'Export finished: {sum(r["status"]=="exported" for r in results)} exported, {sum(r["status"]=="failed" for r in results)} failed'
+                                +(f', {len(skipped)} skipped' if skipped else '')+f'; {len(selected)-len(done)} unprocessed. Open results & logs for details.')
             lines=['OUTPUT: '+str(path),'LOG: '+str(Path(path)/'cleanup.log'),'']
             for result in results:
-                lines.append(('EXPORTED: ' if result['status']=='exported' else 'NEEDS HELP: ')+result['source'])
+                lines.append({'exported':'EXPORTED: ','skipped':'SKIPPED: '}.get(result['status'],'NEEDS HELP: ')+result['source'])
                 lines.append(result.get('folder',result.get('error','')))
                 if result.get('audio_recovered'):lines.append('Audio recovered automatically with FFmpeg; see validation.json for checks.')
                 lines.append('')
             self.results.setPlainText('\n'.join(lines));self.detail_tabs.setCurrentWidget(self.results);self.approve.setChecked(False)
-        self.owner.run_job('Cleaning and exporting song folders…',lambda cancel:export_cleaned(selected,path,self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name)),ready,True)
+        self.owner.run_job('Cleaning and exporting song folders…',lambda cancel:export_cleaned(selected,path,self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),skipped=skipped),ready,True)
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button):widget.setEnabled(not busy)
         self.export_button.setEnabled(not busy and bool(self.rows))
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)

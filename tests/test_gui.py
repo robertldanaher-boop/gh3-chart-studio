@@ -565,13 +565,21 @@ def test_cleaner_select_all_reports_blocked_and_exports_valid(tmp_path,app,monke
     panel.approve.setChecked(True);panel.output_path.setText(str(source))
     panel.export_button.click()
     assert not w.busy() and 'Cannot start' in panel.status.text()
-    panel.output_path.setText(str(tmp_path/'output'));panel.export_button.click();wait(w)
+    # 0.18.10: blocked songs are listed with reasons and the user is offered to skip them.
+    panel.output_path.setText(str(tmp_path/'output'));panel.export_button.click()
+    assert not w.busy() and not (tmp_path/'output').exists()
+    assert not panel.skip_button.isHidden() and panel.skip_button.text()=='Skip 1 and export 1'
+    reason='; '.join(next(r['errors'] for r in panel.rows if r['errors']))
+    assert 'CANNOT EXPORT:' in panel.results.toPlainText() and reason in panel.results.toPlainText()
+    panel.skip_button.click();wait(w)
+    assert panel.skip_button.isHidden()
     results=json.loads((panel.last_output/'cleanup_summary.json').read_text(encoding='utf-8'))['results']
-    assert sorted(r['status'] for r in results)==['exported','failed']
-    assert next(r['error'] for r in results if r['status']=='failed')=='; '.join(next(r['errors'] for r in panel.rows if r['errors']))
-    assert '1 exported, 1 failed' in panel.status.text()
+    assert sorted(r['status'] for r in results)==['exported','skipped']
+    assert next(r['error'] for r in results if r['status']=='skipped')==reason
+    assert '1 exported, 0 failed, 1 skipped' in panel.status.text() and 'SKIPPED:' in panel.results.toPlainText()
     log=(panel.last_output/'cleanup.log').read_text(encoding='utf-8')
-    assert 'START |' in log and 'EXPORTED |' in log and 'FAILED |' in log and 'FINISHED |' in log
+    assert 'START |' in log and 'EXPORTED |' in log and 'SKIPPED |' in log and 'FINISHED |' in log
+    assert 'FAILED |' not in log and 'Traceback' not in log and 'skipped=1' in log
     from PySide6.QtWidgets import QFileDialog
     report=tmp_path/'scan.txt'
     monkeypatch.setattr(QFileDialog,'getSaveFileName',lambda *a,**kw:(str(report),'Text (*.txt)'))

@@ -215,7 +215,9 @@ def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,
     return rows
 
 
-def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lambda done,total,name:None):
+def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lambda done,total,name:None,skipped=()):
+    """Export rows; `skipped` rows (blocked songs the user chose to skip) are logged
+    and reported with their reason, without an export attempt or traceback."""
     root=Path(source_root).resolve();dest=Path(destination).resolve()
     if dest==root or dest.is_relative_to(root):raise ChartError('Choose an output directory outside the scanned source tree')
     dest.mkdir(parents=True,exist_ok=True)
@@ -223,8 +225,12 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
     def log(message):
         with log_path.open('a',encoding='utf-8') as stream:
             stream.write(datetime.now().astimezone().isoformat(timespec='seconds')+' '+message+'\n')
-    log(f'START | source={root} | output={dest} | requested={len(rows)}')
+    log(f'START | source={root} | output={dest} | requested={len(rows)}'+(f' | skipped={len(skipped)}' if skipped else ''))
     results=[]
+    for row in skipped:
+        reason='; '.join(row.get('errors') or ['No parsed chart is available'])
+        log(f'SKIPPED | {row["path"]} | {reason}')
+        results.append({'source':row['path'],'status':'skipped','error':reason})
     for index,row in enumerate(rows,1):
         if cancel():break
         log(f'SONG {index}/{len(rows)} | '+row['path'])
@@ -261,7 +267,9 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
             result.update(status='failed',error=str(exc));log('FAILED | '+str(exc)+'\n'+traceback.format_exc())
         else:log('EXPORTED | '+str(folder))
         results.append(result)
-        (dest/'cleanup_summary.json').write_text(json.dumps({'results':results,'requested':len(rows),'processed':len(results)},indent=2),encoding='utf-8')
-    (dest/'cleanup_summary.json').write_text(json.dumps({'results':results,'requested':len(rows),'processed':len(results),'cancelled':bool(cancel())},indent=2),encoding='utf-8')
-    log(f'FINISHED | exported={sum(r["status"]=="exported" for r in results)} | failed={sum(r["status"]=="failed" for r in results)} | unprocessed={len(rows)-len(results)} | cancelled={bool(cancel())}')
+        (dest/'cleanup_summary.json').write_text(json.dumps({'results':results,'requested':len(rows),'skipped':len(skipped),'processed':len(results)-len(skipped)},indent=2),encoding='utf-8')
+    processed=len(results)-len(skipped)
+    (dest/'cleanup_summary.json').write_text(json.dumps({'results':results,'requested':len(rows),'skipped':len(skipped),'processed':processed,'cancelled':bool(cancel())},indent=2),encoding='utf-8')
+    log(f'FINISHED | exported={sum(r["status"]=="exported" for r in results)} | failed={sum(r["status"]=="failed" for r in results)} | '
+        f'skipped={len(skipped)} | unprocessed={len(rows)-processed} | cancelled={bool(cancel())}')
     return results

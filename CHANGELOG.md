@@ -1,3 +1,10 @@
+# 0.18.10 — Offer to skip songs that can't be exported
+
+- When checked songs are blocked (a problem found during the scan, such as a 7/8 meter, an unsupported MIDI format or a broken chart), Start cleaning no longer sends them into the export to fail. The Results tab lists each one with its reason, and a "Skip N and export M" button exports the rest. Fix a song instead and it becomes ready.
+- Skipped songs are recorded in cleanup.log as "SKIPPED | path | reason" (no error traceback), in cleanup_summary.json with status "skipped", and in the finish message.
+- If none of the checked songs can be exported, nothing starts and the reasons are listed.
+- Problems that only appear while exporting a song (for example an audio file that can't be written) still mark just that song as failed; the batch continues.
+
 # 0.18.9 — Five Facelift Pack failures fixed
 
 From Bob's 0.18.8 run of Facelift Pack 1 (25 exported, 10 failed):

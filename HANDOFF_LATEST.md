@@ -1,12 +1,26 @@
-# GH3 Chart Studio — 0.18.9 handoff
+# GH3 Chart Studio — 0.18.10 handoff
 
-Prepared December 3, 2026 (0.18.9/0.18.8/0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
+Prepared December 3, 2026 (0.18.10/0.18.9/0.18.8/0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
 Claude). Give the next assistant this file and GH3_Chart_Studio_v0_18_6.zip, or
 point it at the GitHub repo below. The ZIP's repository.bundle holds the full
 history: `git clone repository.bundle studio`, then `git checkout main`.
 Release commit is RELEASE_COMMIT.txt in the ZIP.
 
-## Current 0.18.9 update (Claude) — Facelift Pack failures
+## Current 0.18.10 update (Claude) — skip blocked songs
+
+Bob: "if the error is something that can't be fixed ... offer to skip". cleaner_gui
+browse_export: checked rows with errors -> show_blocked() lists them in Results
+with reasons and shows skip_button "Skip N and export M" (hidden again on any
+selection change/rescan, disabled while busy; not shown when none can export).
+skip_blocked_and_export -> export_to(path, skip_blocked=True) ->
+export_cleaned(..., skipped=rows): logs "SKIPPED | path | reason", result status
+'skipped', summary 'skipped' count, FINISHED line skipped=. export_to called
+directly (tests) keeps the old behavior (blocked rows fail with a traceback).
+Inline button rather than a modal dialog so GUI tests never block.
+Also answered: exports contain notes.chart + song.ogg + song.ini only; MIDI is
+an input format, never written by the batch cleaner.
+
+## Previous 0.18.9 update (Claude) — Facelift Pack failures
 
 Bob's 0.18.8 run: 25 exported, 10 failed. Fixed (tests/test_pack_tolerance.py):
 - song_identity.audio_tag_value: 'date' strips leading ", ;" (FoF ", 2008");

@@ -215,3 +215,37 @@ def test_read_back_mismatch_names_the_values(tmp_path, monkeypatch):
     with pytest.raises(ChartError) as caught:
         export_ogg(source, tmp_path / 'out.ogg', {'Name': 'x'}, reconcile_metadata=True)
     assert 'expected 4410 frames, 44100 Hz, 2 ch; got 4410 frames, 44100 Hz, 1 ch' in str(caught.value)
+
+
+# ---- skipping songs that cannot be exported ----------------------------------
+def test_skipped_songs_are_logged_with_reason_and_not_attempted(tmp_path):
+    good = fixture(tmp_path / 'pack' / 'good')
+    bad = fixture(tmp_path / 'pack' / 'bad')
+    song = read_chart(bad); song.signatures = [(0, 7, 8)]; write_chart(song, bad)
+    rows = [inspect_chart(good), inspect_chart(bad)]
+    assert not rows[0]['errors'] and rows[1]['errors']
+    results = export_cleaned([rows[0]], tmp_path / 'out', tmp_path / 'pack', skipped=[rows[1]])
+    assert [r['status'] for r in results] == ['skipped', 'exported']
+    assert results[0]['error'] == '; '.join(rows[1]['errors'])
+    log = (tmp_path / 'out' / 'cleanup.log').read_text(encoding='utf-8')
+    assert 'SKIPPED | ' + str(bad) in log and 'Traceback' not in log
+    assert 'skipped=1 | unprocessed=0' in log
+    import json
+    summary = json.loads((tmp_path / 'out' / 'cleanup_summary.json').read_text(encoding='utf-8'))
+    assert summary['skipped'] == 1 and summary['processed'] == 1
+
+
+def test_gui_offers_skip_only_when_some_songs_can_export(tmp_path):
+    from test_gui import wait
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    from gh3studio.gui import Window
+    app = QApplication.instance() or QApplication([])
+    bad = fixture(tmp_path / 'pack' / 'bad'); bad.write_text('broken', encoding='utf-8')
+    w = Window(); w.show(); panel = w.cleaner
+    panel.scan(tmp_path / 'pack'); wait(w)
+    panel.set_checked(True); panel.approve.setChecked(True); panel.output_path.setText(str(tmp_path / 'out'))
+    panel.export_button.click()
+    assert panel.skip_button.isHidden() and 'None of the checked songs' in panel.status.text()
+    assert not (tmp_path / 'out').exists()
+    w.close(); app.processEvents()
