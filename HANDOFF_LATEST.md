@@ -1,5 +1,14 @@
 # GH3 Chart Studio — 0.18.11 handoff
 
+## Additional GH3-only compatibility guard (unreleased; Windows CI pending)
+
+All **song-folder** exports now run `gh3_profile.audit_gh3_chart` before writing audio. The guard rejects non-/4 output meters, Medium Orange, unsupported chart markers (except TheGHOST `N 5` / `E *` flips anchored to a real note), unsupported/noncanonical global events, and >3500 fret gems in any difficulty (Nanook's FAQ reports GH3 Wii freezes above ~3500). It warns above 3000; this is a conservative safety heuristic, not a proven universal limit. It records checks in `validation.json` as `gh3_audit` and `runtime_verified=false`.
+
+`gh3_profile.lean_events` now keeps exactly TheGHOST's `section ...` and `end`, translating bracketed `[section ...]` and `section_...` forms, dropping unsupported `prc_...` events and other lighting/lyric cues. `lean_ini` removes unused Clone Hero gameplay settings like `hopo_frequency` and `diff_guitar` from the outgoing .ini; they are still available while reading source files. End-user exported folder is `notes.chart`, `song.ogg`, `song.ini` plus diagnostics — **never notes.mid**; MIDI remains *input-only*, because several source songs come as MIDI and TheGHOST consumes the generated .chart. `output_replace` removes a stale notes.mid during export folder replacement. No gameplay ISO is built inside GH3 Chart Studio.
+
+GH3 source validation was compared to `Nanook/TheGHOST/TheGHOSTCore/Notes/Chart.cs` and upstream FAQ. The explicit odd-meter 4/4 fallback modifies measure grouping (including measure-dependent HOPO behavior) without shifting note ticks/BPM: treat as an experimental compatibility workaround, not a proven faithful conversion. Also beware guitar MIDI SysEx removal may lose forced tap/HOPO intent. Testing of affected real source songs and Dolphin playback remains mandatory; do not merge PR #2 until CI and real play acceptance.
+
+
 ## Unreleased compatibility cleanup branch — Dec 3, 2026
 
 The supplied `cleanup.log` shows four runs; latest: **27 exported, 0 failed, 8 skipped**. Four MIDI input files were skipped because they contain guitar SysEx: Stick Stickly, Aesthetics of Hate, Fat Kid, Frankenstein. Four chart inputs were skipped for meters with no exact quarter-note equivalent: Selkies, Dyers Eve, Trapped Under Ice, Ted Nugent Guitar Battle. Earlier Ogg, bad MIDI data byte, and chart event failures were resolved before this latest run.
