@@ -27,8 +27,11 @@ Bob's 0.18.8 run: 25 exported, 10 failed. Fixed (tests/test_pack_tolerance.py):
   Now <=1 s difference: export decoded audio, warn; >1 s: SourceLengthError at
   'decode source' -> FFmpeg recovery (must match header or refused). Copied
   (reused) Oggs get the same 1 s tolerance on the full-decode check.
-  Slash's real file was NOT available; the cause is inferred from the error and
-  the fact that libsndfile's own Vorbis output always matches its header.
+  Slash's real file was NOT available. Windows CI showed the bundled Windows
+  libsndfile decodes such a crafted file to the full granule length, so this
+  cause is unconfirmed for Bob; tests simulate header frames via monkeypatch.
+  The read-back error now names expected vs actual frames/Hz/channels/format;
+  ask Bob for the new cleanup.log line (or Slash's song.ogg) if it still fails.
 - Still open: Guitar SysEx MIDI (Nothing More); 7/8-type meters; in-game checks.
 
 ## Previous 0.18.8 update (Claude) — test fix for blocked PowerShell scripts

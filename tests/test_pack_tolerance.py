@@ -6,7 +6,6 @@
 - 'Non-/4 time signature' (4 songs): exact x/4 equivalents are rewritten.
 - 'Ogg Vorbis audio read-back mismatch' (Slash): recording header length vs decoded.
 """
-import struct
 from pathlib import Path
 import mido
 import numpy as np
@@ -113,40 +112,31 @@ def test_seven_eight_still_blocks_with_a_clear_reason(tmp_path):
 
 
 # ---- Ogg stated length vs decoded length -----------------------------------
-def _ogg_crc(data):
-    table = []
-    for i in range(256):
-        r = i << 24
-        for _ in range(8):
-            r = ((r << 1) ^ 0x04C11DB7) if r & 0x80000000 else (r << 1)
-        table.append(r & 0xFFFFFFFF)
-    crc = 0
-    for byte in data:
-        crc = ((crc << 8) & 0xFFFFFFFF) ^ table[((crc >> 24) & 0xFF) ^ byte]
-    return crc
+# Linux libsndfile reproduces this with a real file (last-page granule past the
+# audio). Windows' bundled libsndfile decodes such a file to the full stated length,
+# so the tests state the header length directly: SoundFile.frames for the source.
+def overstate_frames(monkeypatch, files, extra):
+    original = sf.SoundFile.frames
+    targets = {Path(f).resolve() for f in files}
+    def frames(self):
+        value = original.fget(self)
+        if self.mode == 'r' and Path(self.name).resolve() in targets:
+            return value + extra
+        return value
+    monkeypatch.setattr(sf.SoundFile, 'frames', property(frames))
 
 
-def overstated_ogg(path, frames, extra):
-    """A real Vorbis file whose last page claims `extra` more frames than decode."""
+def write_source(path, frames=44100):
     sf.write(path, np.random.default_rng(1).uniform(-.3, .3, (frames, 2)).astype('float32'), 44100, format='OGG', subtype='VORBIS')
-    data = bytearray(path.read_bytes())
-    last = data.rindex(b'OggS')
-    struct.pack_into('<q', data, last + 6, frames + extra)
-    struct.pack_into('<I', data, last + 22, 0)
-    size = 27 + data[last + 26] + sum(data[last + 27:last + 27 + data[last + 26]])
-    struct.pack_into('<I', data, last + 22, _ogg_crc(bytes(data[last:last + size])))
-    path.write_bytes(bytes(data))
-    with sf.SoundFile(path) as check:
-        header = check.frames
-        decoded = sum(len(b) for b in check.blocks(blocksize=65536, always_2d=True))
-    return header, decoded
+    return frames
 
 
 @pytest.mark.parametrize('reencode', [True, False])
-def test_recording_header_slightly_longer_than_audio_exports(tmp_path, reencode):
+def test_recording_header_slightly_longer_than_audio_exports(tmp_path, monkeypatch, reencode):
     source = tmp_path / 'song.ogg'
-    header, decoded = overstated_ogg(source, 44100, 1000)
-    assert header != decoded      # the situation that gave "Ogg Vorbis audio read-back mismatch"
+    decoded = write_source(source)
+    # A copied original carries the same header, so the copy states it too.
+    overstate_frames(monkeypatch, [source] if reencode else [source, tmp_path / 'out.ogg'], 1000)
     report = export_ogg(source, tmp_path / 'out.ogg', {'Name': 'Changed'} if reencode else None, reconcile_metadata=reencode)
     assert report['operation'] == ('encoded_to_vorbis' if reencode else 'copied_without_reencoding')
     assert any('start and chart timing are unchanged' in w.lower() for w in report['metadata_warnings'])
@@ -154,10 +144,26 @@ def test_recording_header_slightly_longer_than_audio_exports(tmp_path, reencode)
         assert sum(len(b) for b in out.blocks(blocksize=65536, always_2d=True)) == decoded
 
 
-def test_recording_far_shorter_than_its_header_is_refused(tmp_path):
+def test_recording_far_shorter_than_its_header_is_refused(tmp_path, monkeypatch):
     source = tmp_path / 'song.ogg'
-    header, decoded = overstated_ogg(source, 44100, 3 * 44100)
-    assert header - decoded > 44100
+    write_source(source)
+    overstate_frames(monkeypatch, [source], 3 * 44100)
     with pytest.raises(ChartError) as caught:
         export_ogg(source, tmp_path / 'out.ogg', {'Name': 'Changed'}, reconcile_metadata=True)
-    assert 'header says' in str(caught.value) or 'Recovered frames' in str(caught.value)
+    assert 'header says' in str(caught.value)
+
+
+def test_read_back_mismatch_names_the_values(tmp_path, monkeypatch):
+    from gh3studio import audio_export
+    source = tmp_path / 'song.wav'
+    sf.write(source, np.zeros((4410, 2), dtype='float32'), 44100)
+    real = audio_export.sf.SoundFile
+    class MonoReadBack(real):
+        @property
+        def channels(self):
+            value = real.channels.fget(self)
+            return 1 if self.mode == 'r' and Path(self.name).name == 'out.ogg' else value
+    monkeypatch.setattr(audio_export.sf, 'SoundFile', MonoReadBack)
+    with pytest.raises(ChartError) as caught:
+        export_ogg(source, tmp_path / 'out.ogg', {'Name': 'x'}, reconcile_metadata=True)
+    assert 'expected 4410 frames, 44100 Hz, 2 ch; got 4410 frames, 44100 Hz, 1 ch' in str(caught.value)

@@ -112,7 +112,9 @@ def _export_soundfile(source_path,destination,metadata=None, *, reconcile_metada
     with sf.SoundFile(destination) as output:
         actual=(output.frames,output.samplerate,output.channels)
         if actual!=expected or output.format!='OGG' or output.subtype!='VORBIS':
-            raise ChartError('Ogg Vorbis audio read-back mismatch')
+            raise ChartError('Ogg Vorbis audio read-back mismatch: expected '
+                             f'{expected[0]} frames, {expected[1]} Hz, {expected[2]} ch; got {actual[0]} frames, '
+                             f'{actual[1]} Hz, {actual[2]} ch, {output.format}/{output.subtype}')
         exported_tags=output.copy_metadata()
         expected_tags=original_tags if reuse else desired_tags
         if any(exported_tags.get(k)!=v for k,v in expected_tags.items() if k!='software'):

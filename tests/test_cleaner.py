@@ -109,7 +109,7 @@ def test_metadata_edits_survive_chart_errors(tmp_path,broken):
     path=fixture(tmp_path/'source',{'Name':'Old title','Artist':'Old artist','Offset':'0.1'})
     if broken:path.write_text('invalid chart syntax',encoding='utf-8')
     else:
-        song=read_chart(path);song.signatures=[(0,6,8)];write_chart(song,path)
+        song=read_chart(path);song.signatures=[(0,7,8)];write_chart(song,path)  # no x/4 form; still blocks
     edits={'Name':'Corrected † title','Artist':'Correct artist','Album':'Album','Year':'1999','Charter':''}
     row=inspect_chart(path,path.parent/'song.wav',edits)
     assert row['errors'] and row['song'] is None
