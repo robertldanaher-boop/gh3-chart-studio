@@ -1,3 +1,8 @@
+# 0.18.14 — Fix Windows UI width regression in compatibility-test export
+
+- Moved the new Export reviewed fixes for testing button to its own compact row to prevent the crowded footer from widening the entire window. v0.18.13 CI failed nine 1024×700/wide-font GUI layout tests and generated no installer; v0.18.14 requires a fresh CI pass before distribution.
+- The compatibility-test export behavior remains: eligible reviewed songs only, outside the source and normal output collections. Published v0.18.11 remains unchanged while review continues.
+
 # 0.18.13 — Separate compatibility-test exports (review branch)
 
 - Added **Export reviewed fixes for testing** to Clean only and Prepare songs. It exports only checked, ready songs with explicitly reviewed guitar MIDI SysEx removal or odd-meter 4/4 changes to a separate sibling folder, `GH3 Compatibility Test v0.18.13`; normal export destination and other selected songs are not affected.

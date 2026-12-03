@@ -91,10 +91,12 @@ class CleanerPanel(QWidget):
         self.skip_button=QPushButton('Skip blocked songs and export the rest');self.skip_button.clicked.connect(self.skip_blocked_and_export)
         self.skip_button.setToolTip('Blocked songs are not exported; each one and its reason is listed in Results and cleanup.log.')
         self.skip_button.hide();row.addWidget(self.skip_button)
+        test_row=QHBoxLayout();outer.addLayout(test_row)
         self.test_export_button=QPushButton('Export reviewed fixes for testing')
         self.test_export_button.setToolTip('Export only checked songs with reviewed MIDI SysEx or odd-meter fixes into a separate compatibility-test folder. Normal exports are untouched.')
         self.test_export_button.clicked.connect(self.export_reviewed_tests)
-        row.addWidget(self.test_export_button)
+        test_row.addWidget(self.test_export_button)
+        test_row.addStretch(1)
         self.export_button=QPushButton('Start cleaning');primary(self.export_button);self.export_button.clicked.connect(self.browse_export);row.addWidget(self.export_button,1)
         self.table.itemChanged.connect(self.selection_changed);self.selection_changed()
     def inspection_options(self):

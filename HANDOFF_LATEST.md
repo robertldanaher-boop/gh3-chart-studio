@@ -1,3 +1,13 @@
+# GH3 Chart Studio — 0.18.14 Windows installer handoff (December 3, 2026)
+
+- Current review branch: `fix/reviewed-sysex-odd-meter-cleanup`, PR #2. This version is **not merged or published** until the Windows installer workflow passes and real TheGHOST/Dolphin testing occurs. The published stable release is still v0.18.11.
+- v0.18.13 CI run https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47194670174 FAILED: 418 passed, 9 failed in focused-workspace and GUI 1024×700/wider-font size checks. The added test-export button crowded the same footer as multiple other controls.
+- In v0.18.14 `CleanerPanel` moves the compatibility-test export button to its own footer row to eliminate horizontal pressure. The next assistant must check v0.18.14 Windows CI and ensure the named `GH3ChartStudio-Setup-0.18.14` artifact exists and includes EXE, then check manual TheGHOST/Dolphin tests. If tests still fail, fix root cause and bump patch version again. Do not claim an EXE exists based solely on a YAML workflow file.
+- User explicitly requires **every code fix to update the version** in `gh3studio/__init__.py`, `pyproject.toml`, README, CHANGELOG and this handoff; GitHub Windows workflow derives Inno installer filename from app version. User explicitly wants the current Windows installation EXE available on GitHub, not only a YAML or source tree; currently the workflow artifact is the supported staging destination. A GitHub Release download is only possible after publication/attach workflow, which is gated by testing.
+- Separate test exports should include only selected, reviewed SysEx/odd-meter conversion songs in a sibling `GH3 Compatibility Test ...` directory, not the full pack. Note: code in v0.18.14 still names the destination `GH3 Compatibility Test v0.18.13`; rename in a further version bump if changing this UX. Full previous handoff history below.
+
+---
+
 # GH3 Chart Studio — v0.18.13 handoff (December 3, 2026)
 
 ## Current state / next assistant instructions
