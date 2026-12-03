@@ -276,7 +276,8 @@ def test_odd_meter_review_preserves_note_ticks_and_tempo(tmp_path):
     assert not row['errors'],row['errors']
     assert row['song'].signatures == [(0,4,4), (768,4,4), (1536,4,4), (2304,4,4)]
     assert row['song'].tempos == original.tempos
-    assert row['song'].tracks == original.tracks
+    # Cleanup can shorten unrelated invalid sustains; the meter option must not move playable note onsets.
+    assert {d:[(n.tick,n.lane) for n in notes] for d,notes in row['song'].tracks.items()} == {d:[(n.tick,n.lane) for n in notes] for d,notes in original.tracks.items()}
     assert len([x for x in row['changes'] if x['action']=='neutralize unsupported meter to 4/4']) == 3
     results = export_cleaned([row], tmp_path/'out', source)
     assert results[0]['status']=='exported',results
