@@ -34,11 +34,11 @@ class CleanerPanel(QWidget):
             content.addWidget(self.bulk_source_hint);content.addWidget(self.bulk_source);content.addWidget(self.bulk_sustains)
         self.sysex_cleanup=QCheckBox('Allow reviewed MIDI SysEx removal')
         self.sysex_cleanup.setToolTip('Opt in to remove unsupported guitar SysEx messages in MIDI input. Note timing is retained, but special gameplay mechanics may be lost.')
-        self.sysex_cleanup.toggled.connect(self.rescan_bulk)
+        self.sysex_cleanup.toggled.connect(self.refresh_compatibility)
         content.addWidget(self.sysex_cleanup)
         self.odd_meter_cleanup=QCheckBox('Allow reviewed odd-meter conversion to 4/4')
         self.odd_meter_cleanup.setToolTip('Opt in to replace otherwise unsupported meters such as 7/8 with 4/4. Note ticks and BPM are preserved, but bar grouping and meter-dependent gameplay may change.')
-        self.odd_meter_cleanup.toggled.connect(self.rescan_bulk)
+        self.odd_meter_cleanup.toggled.connect(self.refresh_compatibility)
         content.addWidget(self.odd_meter_cleanup)
         row=QHBoxLayout();content.addLayout(row)
         self.scan_button=QPushButton('Choose song folder…');self.scan_button.clicked.connect(self.browse);row.addWidget(self.scan_button)
@@ -107,6 +107,54 @@ class CleanerPanel(QWidget):
         return options
     def rescan_bulk(self,*args):
         if self.root and not self.owner.busy():self.scan(self.root)
+    def refresh_compatibility(self,*args):
+        """Re-evaluate only charts affected by a changed compatibility option.
+
+        Do not walk the folder tree again or discard the current queue, reviewed
+        metadata, export destination, and selection when changing a checkbox.
+        """
+        if not self.root or not self.rows or self.owner.busy():return
+        actions={'remove unsupported guitar MIDI SysEx','neutralize unsupported meter to 4/4'}
+        def affected(row):
+            return (any('Guitar SysEx mechanics' in str(e) or
+                        ('Time signature' in str(e) and 'x/4 equivalent' in str(e))
+                        for e in row.get('errors',[]))
+                    or any(c.get('action') in actions for c in row.get('changes',[])))
+        targets=[(i,row) for i,row in enumerate(self.rows) if affected(row)]
+        if not targets:
+            self.status.setText('Compatibility options updated. No affected charts need rechecking.');return
+        options=self.inspection_options()
+        self.approve.setChecked(False)
+        self.status.setText(f'Rechecking {len(targets)} affected songs only; other scan results remain unchanged.')
+        def work(cancel):
+            updated=[]
+            for index,row in targets:
+                if cancel():break
+                # A formerly blocked MIDI may have no parsed metadata or audio yet.
+                # Keep user-reviewed choices when present, otherwise let inspection
+                # discover the source metadata and recording normally.
+                metadata={k:v for k,v in row['metadata'].items() if k in FIELDS} or None
+                refreshed=inspect_chart(row['path'],audio=row.get('audio') or None,
+                                        metadata=metadata,sync_review=row.get('sync_review'),
+                                        **options)
+                updated.append((index,refreshed))
+            return updated
+        def ready(updated):
+            was_blocked={i:bool(row.get('errors')) for i,row in targets}
+            for index,row in updated:self.rows[index]=row
+            self.render(preserve_selection=True)
+            # Songs previously blocked were unchecked; include newly repaired ones
+            # in the batch so the user can explicitly review and approve them.
+            for index,row in updated:
+                if was_blocked[index] and not row['errors']:
+                    self.table.item(index,0).setCheckState(Qt.Checked)
+            self.selection_changed()
+            cleared=sum(was_blocked[i] and not row['errors'] for i,row in updated)
+            remaining=sum(bool(row['errors']) for _,row in updated)
+            self.status.setText(f'Updated {len(updated)} affected songs without rescanning the collection: '
+                                f'{cleared} newly ready, {remaining} still blocked. Review changes and approve before export.')
+        self.owner.run_job('Updating affected chart compatibility…',work,ready,True)
+
     def filter_rows(self,*args):
         query=self.search.text().casefold().strip();mode=self.filter.currentIndex()
         for i,row in enumerate(self.rows):
@@ -318,11 +366,11 @@ class CleanerPanel(QWidget):
                     and self.table.item(i,0).checkState()==Qt.Checked
                     and any(change.get('action') in actions for change in row.get('changes',[]))]
         if not candidates:
-            self.status.setText('No checked songs have reviewed SysEx or odd-meter fixes. Enable the options above, rescan, and select the affected songs.');return
+            self.status.setText('No checked songs have reviewed SysEx or odd-meter fixes. Enable the options above and select the affected songs.');return
         blocked=[row for row in candidates if row['errors'] or row['song'] is None]
         if blocked:
             self.show_blocked(blocked,len(candidates)-len(blocked));return
-        destination=self.root.parent/'GH3 Compatibility Test v0.18.13'
+        destination=self.root.parent/'GH3 Compatibility Test v0.18.15'
         self.export_to(destination,selected_rows=candidates)
 
     def export_to(self,path,skip_blocked=False,selected_rows=None):

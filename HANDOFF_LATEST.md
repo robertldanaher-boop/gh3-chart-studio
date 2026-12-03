@@ -1,3 +1,17 @@
+# GH3 Chart Studio — v0.18.15 handoff: remove redundant full rescans (Dec 3, 2026)
+
+**Active source**: https://github.com/robertldanaher-boop/gh3-chart-studio on `fix/reviewed-sysex-odd-meter-cleanup` (draft PR #2). Stable release remains v0.18.11; v0.18.15 is a review build. Every subsequent code change must increment the version across `gh3studio/__init__.py`, `pyproject.toml`, README, CHANGELOG, and this handoff. Windows Actions and Inno Setup derive EXE filename from runtime version.
+
+## New behavior
+- **Problem**: Clicking one of the compatibility review checkboxes after scanning used `rescan_bulk -> scan`, rescanning every source song, clearing the queue and restoring the default export destination. User considers this redundant.
+- **Implementation**: `CleanerPanel.refresh_compatibility` is now connected to the SysEx and odd-meter checkboxes. It identifies previously blocked songs with SysEx or incompatible time signatures and songs with existing reviewed fixes. It runs `inspect_chart` only on those rows in a worker, merges results back into the queue, and preserves other rows, export destination, and selected songs. Newly ready rows are selected for explicit review. Review approval is reset.
+- Full scan still happens when choosing a new folder or changing the Medium source/sustain generation options; new files added to the folder require a real scan.
+- Dedicated test export remains: `Export reviewed fixes for testing` exports only checked reviewed rows to `GH3 Compatibility Test v0.18.15` as a sibling of the source. It doesn't mix with normal 27-song output. Both conversion options default off due to possible loss of gameplay mechanics/bar interpretation.
+- **Test gaps**: run Windows GUI regressions, check status/counts after changing each option, preserved output folder/selection on a 35-song batch, all eight input tracks (4 SysEx, 4 odd meters), TheGHOST import and Dolphin playback. Source files remain immutable, exported metadata/timing warnings remain visible. If failures, bump version again.
+- Current release process: CI on PR must pass and produce an artifact EXE. Tag a matching version on the approved commit and publish a prerelease to attach EXE automatically. Do not publish a tag against old `main` or claim tested gameplay on green CI alone.
+
+---
+
 # GH3 Chart Studio — 0.18.14 Windows installer handoff (December 3, 2026)
 
 - Current review branch: `fix/reviewed-sysex-odd-meter-cleanup`, PR #2. This version is **not merged or published** until the Windows installer workflow passes and real TheGHOST/Dolphin testing occurs. The published stable release is still v0.18.11.

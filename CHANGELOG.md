@@ -1,3 +1,10 @@
+# 0.18.15 — Targeted review instead of redundant full rescans
+
+- Toggling reviewed MIDI SysEx removal or reviewed odd-meter conversion now re-inspects **only affected song rows**, not the entire recursive source collection. The existing queue, normal export destination, filter and checked ready songs are preserved, and newly unblocked songs are checked for review.
+- Review approval resets on changed compatibility options so exporting still requires explicit approval. Full scan remains available when selecting a new source folder; changing Medium difficulty/source remains a deliberate full rescan.
+- Corrected isolated test-export folder label to `GH3 Compatibility Test v0.18.15`. Existing v0.18.14 test results remain separate.
+- Updates runtime version, package version, README, changelog and handoff. Run Windows GUI regressions and verify TheGHOST/Dolphin before release.
+
 # 0.18.14 — Fix Windows UI width regression in compatibility-test export
 
 - Moved the new Export reviewed fixes for testing button to its own compact row to prevent the crowded footer from widening the entire window. v0.18.13 CI failed nine 1024×700/wide-font GUI layout tests and generated no installer; v0.18.14 requires a fresh CI pass before distribution.
