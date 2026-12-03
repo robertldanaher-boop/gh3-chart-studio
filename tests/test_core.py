@@ -82,7 +82,7 @@ def test_failure_atomic(song,tmp_path,monkeypatch):
     from gh3studio import service
     result,report=convert(song)
     def broken(*args): raise OSError('disk failure')
-    monkeypatch.setattr(service,'write_midi',broken)
+    monkeypatch.setattr(service,'write_chart',broken)
     with pytest.raises(OSError): export_bundle(result,report,tmp_path/'out')
     assert list(tmp_path.iterdir())==[]
 @pytest.mark.parametrize('bad',[Note(-1,0),Note(0,5),Note(0,0,-1)])
