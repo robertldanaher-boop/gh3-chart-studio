@@ -1,5 +1,14 @@
 # GH3 Chart Studio — 0.18.11 handoff
 
+## Unreleased proposed cleanup improvements — December 3, 2026
+
+The attached `cleanup.log` finishes with 27 exported, 0 failed, and 8 skipped, not 35 exported. Four skips contain unsupported guitar-track MIDI SysEx (Attack Attack!, Machine Head, Nothing More, Frankenstein); four have meters without an exact x/4 equivalent (Selkies, Dyers Eve, Trapped Under Ice, Ted Nugent Guitar Battle).
+
+On branch `fix/reviewed-sysex-odd-meter-cleanup`, two **disabled-by-default review checkboxes** allow opting into special cleanup *for the output copies only*. "Allow reviewed MIDI SysEx removal" discards MIDI guitar SysEx while retaining note timestamps, but special tap/HOPO mechanics encoded there can be lost. "Allow reviewed odd-meter conversion to 4/4" changes incompatible signatures (7/8, 3/8, 15/16 and similar) to 4/4 without changing notes, phrases, tempo positions or durations; musical meter/bar grouping and meter-dependent gameplay can change. The scan details must show the change and the user must approve before export.
+
+New regression tests cover default refusal, approved transformations and tick/tempo invariants. These tests and the eight actual source charts still require Windows CI and TheGHOST/Dolphin acceptance. Do not call these repairs lossless, confirmed, or released. Preserve existing 0.18.11 installer and all source charts.
+
+
 ## Unreleased proposed fix: Facelift Pack 1's eight skipped songs
 
 Source evidence: user's cleanup.log on Dec 3, 2026; last batch exported 27 of 27 selected, with eight more songs deliberately skipped. Four skipped .mid files contain unsupported guitar SysEx; four .chart files contain 7/8, 3/8 or 15/16 meter signatures. Earlier 0.18.9 changes successfully addressed invalid MIDI data bytes, malformed chart events, and most Ogg metadata/frame issues. Successful file export does not yet certify TheGHOST or Dolphin gameplay.
