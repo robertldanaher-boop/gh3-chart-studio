@@ -1,12 +1,49 @@
-# GH3 Chart Studio — 0.18.6 handoff
+# GH3 Chart Studio — 0.18.7 handoff
 
-Prepared November 20, 2026 for Bob Danaher, for the next assistant (ChatGPT or
+Prepared December 3, 2026 (0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
 Claude). Give the next assistant this file and GH3_Chart_Studio_v0_18_6.zip, or
 point it at the GitHub repo below. The ZIP's repository.bundle holds the full
 history: `git clone repository.bundle studio`, then `git checkout main`.
 Release commit is RELEASE_COMMIT.txt in the ZIP.
 
-## Current 0.18.6 update (Claude) — tolerant MIDI import
+## Current 0.18.7 update (Claude) — blank audio tags; song info changes list
+
+Base: GitHub main 175e6b0 (0.18.6), which matches the cleaner.py/song_export.py
+line numbers in Bob's Dec 2 cleanup.log. Bob's Facelift Pack 1 (35 songs): first
+run 11 exported; with sustain repair on, 23 exported / 12 failed. Zakk Wylde Guitar
+Battle failed "Audio write Ogg metadata failed ... Error : bad string." Its song.ogg
+(FL Studio export, 44.1 kHz stereo) has TITLE/GENRE/ARTIST/COMMENT/CONTACT = "".
+Old code: desired_tags = all original tags + song.ini identity -> blank comment
+written -> libsndfile SFE_STR_BAD_STRING (empty strings rejected in write mode).
+
+Changes: song_identity.plan_audio_tags(original, metadata) -> (desired, changes):
+identity tags from metadata, other nonblank tags kept, blank tags dropped; each
+change is {'song_info': True, field, from, to, reason}. audio_export uses it,
+returns tag_changes (empty when the Ogg is copied unchanged) and a metadata warning
+listing removed tags. cleaner.planned_song_info_changes mirrors the reuse rule at
+scan time (row['audio_tags'] read from the chosen file; stems use details only);
+export_cleaned logs "SONG INFO | field: old -> new" and result['song_info_changes'].
+track-number prefix changes now carry song_info: True. cleaner_gui: new "Song info
+changes" tab (QTableWidget Song/Field/Was/Will be/Why) built in render(); row click
+selects that song. Bob chose: delete blank tags rather than invent values.
+
+Evidence here: Linux py3.13, NO soundfile/mido/PySide6 (pip blocked). Pure tests
+(3) pass with local import stand-ins (not committed). Real libsndfile 1.2.2 via
+ctypes on Bob's actual song.ogg: old tag set -> "bad string"; new tag set writes,
+reads back as planned, 9,790,836 frames in = written = decoded. Not run here:
+tests/test_song_info.py audio/GUI tests (4), full suite, Windows. Check the
+GitHub Actions Windows run for this commit.
+
+Still open from Bob's log (not fixed in 0.18.7): MIDI "data byte must be in range
+0..127" (Attack Attack!, Machine Head, Frankenstein; mido strict parse, consider
+MidiFile(clip=True) + warning); Joan Jett chart event at tick 19920 "Extra data:
+line 1 column 10" (event text JSON-parsed; should fall back to raw text + warn);
+Slash Guitar Battle "Ogg Vorbis audio read-back mismatch" (need its song.ogg; frame
+count or format mismatch on read-back); non-/4 meters (4 songs, by design; possible
+reviewed rewrite like 6/8->3/4); Guitar SysEx MIDI (Nothing More); Ronald Jenkees
+Medium Orange (Remove Medium Orange option).
+
+## Previous 0.18.6 update (Claude) — tolerant MIDI import
 
 Bob's scans blocked MIDI songs: "No PART GUITAR or T1 GEMS track found" and
 "Overlapping MIDI pitch 84 at 166464". midiio.read_midi now: picks the guitar

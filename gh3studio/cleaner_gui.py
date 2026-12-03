@@ -11,7 +11,7 @@ from .appearance import primary
 
 class CleanerPanel(QWidget):
     def __init__(self,owner,four_fret=False):
-        super().__init__();self.four_fret=four_fret;self.owner=owner;self.rows=[];self.root=None;self.last_output=None
+        super().__init__();self.four_fret=four_fret;self.owner=owner;self.rows=[];self.root=None;self.last_output=None;self.song_info_rows=[]
         from .workspace import StepStrip,heading
         outer=QVBoxLayout(self);outer.setContentsMargins(18,14,18,14);outer.setSpacing(8)
         outer.addWidget(heading('Prepare your collection.' if four_fret else 'Clean existing difficulties.',
@@ -55,6 +55,13 @@ class CleanerPanel(QWidget):
         self.table.currentCellChanged.connect(self.show_details);self.table.setMinimumHeight(125);split.addWidget(self.table)
         self.detail_tabs=QTabWidget();self.detail_tabs.setMinimumHeight(90);split.addWidget(self.detail_tabs)
         self.details=QTextEdit();self.details.setReadOnly(True);self.detail_tabs.addTab(self.details,'Selected song')
+        # Every song-info edit across the whole queue in one place (title/artist
+        # prefixes, audio tags filled from song details, blank tags removed).
+        self.song_info=QTableWidget(0,5);self.song_info.setHorizontalHeaderLabels(['Song','Field','Was','Will be','Why'])
+        self.song_info.verticalHeader().hide();self.song_info.setEditTriggers(QTableWidget.NoEditTriggers);self.song_info.setSelectionBehavior(QTableWidget.SelectRows)
+        self.song_info.setWordWrap(True);self.song_info.horizontalHeader().setSectionResizeMode(4,QHeaderView.Stretch)
+        self.song_info.setToolTip('All song-info edits for every scanned song. Click a row to open that song; use Edit song details… to change a value.')
+        self.song_info.cellClicked.connect(self.open_song_info_row);self.detail_tabs.addTab(self.song_info,'Song info changes')
         self.results=QTextEdit();self.results.setReadOnly(True);self.results.setPlainText('Your cleanup results and log location will appear here.');self.detail_tabs.addTab(self.results,'Results')
         split.setSizes([640,330]);split.setStretchFactor(0,2);split.setStretchFactor(1,1)
         row=QHBoxLayout();content.addLayout(row)
@@ -130,8 +137,24 @@ class CleanerPanel(QWidget):
                 if col==3:item.setForeground(QBrush(QColor('#ffb4a8' if row['errors'] else '#86dfba')))
                 self.table.setItem(index,col,item)
         self.table.blockSignals(False)
+        self.render_song_info()
         if self.rows:self.table.selectRow(0)
         self.show_details();self.selection_changed();self.filter_rows()
+    def song_info_entries(self):
+        """(row index, change) for every song-info edit in the queue, in queue order."""
+        return [(index,change) for index,row in enumerate(self.rows) for change in row['changes'] if change.get('song_info')]
+    def render_song_info(self):
+        entries=self.song_info_entries();self.song_info_rows=[index for index,_ in entries]
+        self.song_info.setRowCount(0)
+        for line,(index,change) in enumerate(entries):
+            self.song_info.insertRow(line)
+            row=self.rows[index];name=row['metadata'].get('Name','') or Path(row['path']).parent.name
+            for col,value in enumerate([name,change.get('field',''),str(change.get('from','')),str(change.get('to','')),change.get('reason',change['action'])]):
+                item=QTableWidgetItem(value);item.setToolTip(value);self.song_info.setItem(line,col,item)
+        songs=len(set(self.song_info_rows))
+        self.detail_tabs.setTabText(self.detail_tabs.indexOf(self.song_info),f'Song info changes ({len(entries)} in {songs} songs)' if entries else 'Song info changes')
+    def open_song_info_row(self,line,column):
+        if 0<=line<len(self.song_info_rows):self.table.selectRow(self.song_info_rows[line])
     def selected(self):
         index=self.table.currentRow()
         return index if 0<=index<len(self.rows) else None
@@ -151,7 +174,7 @@ class CleanerPanel(QWidget):
         lines += ['', 'PLANNED CHANGES — '+str(len(row['changes']))]
         for change in row['changes']:
             context=' / '.join(str(change[k]) for k in ('difficulty','tick','lane') if k in change)
-            detail=', '.join(f'{key}: {value}' for key,value in change.items() if key not in ('action','difficulty','tick','lane','transfers'))
+            detail=', '.join(f'{key}: {value}' for key,value in change.items() if key not in ('action','difficulty','tick','lane','transfers','song_info'))
             lines.append('• '+change['action']+(' ['+context+']' if context else '')+(' — '+detail if detail else ''))
             for transfer in change.get('transfers',[]):lines.append('  Tick '+str(transfer['tick'])+' → '+('Green','Red','Yellow','Blue')[transfer['lane']]+', sustain '+str(transfer['result_length'])+' ticks')
         if not row['changes']:lines.append('No chart-note repairs proposed.')

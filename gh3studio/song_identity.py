@@ -7,6 +7,36 @@ FIELDS={'Name':'name','Artist':'artist','Album':'album','Year':'year','Genre':'g
 AUDIO_FIELDS={'Name':'title','Artist':'artist','Album':'album','Year':'date','Genre':'genre','TrackNumber':'tracknumber','Copyright':'copyright'}
 
 
+AUDIO_TAG_NAMES={'title':'Title','artist':'Artist','album':'Album','date':'Year','genre':'Genre','tracknumber':'Track number',
+                 'copyright':'Copyright','comment':'Comment','software':'Software','license':'License'}
+
+
+def plan_audio_tags(original_tags,metadata):
+    """Tags to write into song.ogg and the song-info edits that implies.
+
+    Song identity (title, artist, album, year, genre, track, copyright) comes from
+    the chart/song.ini. Any other tag keeps its text. Empty or blank tags are
+    removed: they carry no information, the game and TheGHOST do not read them,
+    and libsndfile refuses to write an empty string ("Error : bad string").
+    Returns (desired_tags, changes); each change is a reviewable song-info edit.
+    """
+    desired={};changes=[]
+    filled={tag:str(metadata[field]).strip() for field,tag in AUDIO_FIELDS.items() if metadata and str(metadata.get(field) or '').strip()}
+    for tag,value in original_tags.items():
+        if tag in filled:continue
+        if str(value).strip():desired[tag]=value
+        elif tag!='software':
+            changes.append({'action':'remove empty audio tag','song_info':True,'field':AUDIO_TAG_NAMES.get(tag,tag),
+                            'from':'(empty)','to':'(removed)','reason':'blank tag; removing it does not change the audio or gameplay'})
+    for tag,value in filled.items():
+        desired[tag]=value
+        old=str(original_tags.get(tag,'')).strip()
+        if old!=value:
+            changes.append({'action':'set audio tag from song details','song_info':True,'field':AUDIO_TAG_NAMES.get(tag,tag),
+                            'from':old or '(empty)','to':value,'reason':'copied from chart/song.ini'})
+    return desired,changes
+
+
 def fill_from_audio(metadata,audio_path):
     result=dict(metadata)
     if audio_path and Path(audio_path).is_file():
@@ -43,7 +73,7 @@ def clean_track_numbers(metadata):
         after=strip_track_number(before)
         if after!=before:
             result[field]=after
-            changes.append({'action':'remove track-number prefix','field':'Title' if field=='Name' else field,'from':before,'to':after})
+            changes.append({'action':'remove track-number prefix','song_info':True,'field':'Title' if field=='Name' else field,'from':before,'to':after})
     return result,changes
 
 

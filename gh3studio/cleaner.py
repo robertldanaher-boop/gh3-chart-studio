@@ -22,6 +22,24 @@ def fingerprint(path):
     return h.hexdigest()
 
 
+def planned_song_info_changes(row,metadata):
+    """Audio-tag edits export_ogg will make, shown at scan time for review.
+
+    Mirrors audio_export: an Ogg Vorbis copied unchanged keeps its tags; tags are
+    only rewritten when song.ogg is encoded (non-Vorbis source, mixed tracks,
+    timing padding, or song details that differ from the recording's tags).
+    Mixed tracks get their tags from the song details only.
+    """
+    from .song_identity import plan_audio_tags
+    if not row.get('audio_format'):return []
+    tags=row.get('audio_tags',{}) if not row.get('audio_stems') else {}
+    desired,changes=plan_audio_tags(tags,metadata)
+    padding=row.get('synchronization',{}).get('audio_padding_frames',0)
+    reuse=(row['audio_format']=='OGG/VORBIS' and not row.get('audio_stems') and not padding and
+           not any(tags.get(k)!=v for k,v in desired.items() if k!='software'))
+    return [] if reuse else changes
+
+
 def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True):
     path=Path(path).resolve()
     row={'path':str(path),'errors':[],'warnings':[],'changes':[],'metadata':{k:v for k,v in (metadata or {}).items() if k in FIELDS},'audio':str(audio) if audio else '','song':None,'hashes':{}}
@@ -63,7 +81,9 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                 try:
                     with sf.SoundFile(track) as f:
                         if f.channels not in (1,2) or f.frames<=0:raise ChartError('Audio must be nonempty mono/stereo')
-                        if Path(track)==Path(chosen):row['audio_format']=f.format+'/'+f.subtype
+                        if Path(track)==Path(chosen):
+                            row['audio_format']=f.format+'/'+f.subtype
+                            if not stems:row['audio_tags']=f.copy_metadata()
                     row['hashes'][str(track)]=fingerprint(track)
                 except Exception as exc:row['errors'].append(f'Audio ({Path(track).name}): '+str(exc))
         if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
@@ -103,6 +123,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             row['synchronization']=plan;row['changes'].append(plan)
         if (offset or delay) and 'synchronization' not in row and sync_review is None:
             row['errors'].append('Automatic synchronization needs readable matching audio')
+        row['changes']+=planned_song_info_changes(row,song.metadata)
         if medium_source is not None:
             from .song_export import prepare_medium
             source=next((d for d in ('Expert','Hard') if song.tracks.get(d)),None) if medium_source=='Expert then Hard' else medium_source
@@ -195,6 +216,10 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
                 log('SYNCHRONIZATION | '+json.dumps(sync,ensure_ascii=True))
             if row.get('audio_stems'):log('AUDIO TRACKS | mixing '+', '.join(Path(p).name for p in row['audio_stems']))
             details=export_song_folder(song,report,folder,row.get('audio_stems') or row['audio'],row['path'],clean_all=True,audio_padding_frames=sync.get('audio_padding_frames',0),overwrite=True)
+            tag_changes=details['audio_export'].get('tag_changes',[])
+            if tag_changes:
+                result['song_info_changes']=tag_changes
+                log('SONG INFO | '+'; '.join(f"{c['field']}: {c['from']} -> {c['to']}" for c in tag_changes))
             if details['audio_export'].get('fallback'):
                 result['audio_recovered']=True
                 log('AUDIO RECOVERED | '+row['audio']+' | '+json.dumps(details['audio_export']['fallback']))

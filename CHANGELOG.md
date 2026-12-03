@@ -1,3 +1,12 @@
+# 0.18.7 — Blank audio tags no longer block a song; all song info edits in one list
+
+Bob's Facelift Pack batch: Zakk Wylde Guitar Battle failed with "Audio write Ogg metadata failed … Error : bad string." Its song.ogg (an FL Studio export) has Title, Artist, Genre, Comment and Contact tags that exist but are empty. Export filled Title/Artist/Genre from song.ini but copied the empty Comment into the new song.ogg, and the audio library refuses to write an empty tag.
+- Empty or blank audio tags are now removed when song.ogg is written. They hold no information and the game and TheGHOST don't read them; the audio is unchanged. Title, artist, album, year, genre, track and copyright still come from the chart/song.ini; any other tag with text is kept.
+- An Ogg that is copied unchanged keeps its tags as they are (a blank tag there is harmless), so no extra re-encoding is done just to drop blanks.
+- New "Song info changes" tab in the collection review lists every song-info edit for every scanned song at once: song, field, old value, new value and why (audio tags filled from song details, blank tags removed, track-number prefixes removed). Click a row to select that song; use Edit song details… to change a value.
+- Each exported song's validation.json lists audio_export.tag_changes, and cleanup.log adds a SONG INFO line per song.
+- Verified on Bob's real Zakk Wylde song.ogg with libsndfile 1.2.2: the old tag set fails with "bad string"; the new one writes, reads back with the expected tags, and decodes all 9,790,836 frames. Tests: tests/test_song_info.py.
+
 # 0.18.6 — Downloaded MIDI charts no longer blocked by overlaps or track names
 
 Bob: songs blocked with "No PART GUITAR or T1 GEMS track found" and "Overlapping MIDI pitch 84 at 166464".
