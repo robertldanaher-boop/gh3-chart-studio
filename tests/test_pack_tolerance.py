@@ -139,9 +139,11 @@ def test_recording_header_slightly_longer_than_audio_exports(tmp_path, monkeypat
     overstate_frames(monkeypatch, [source] if reencode else [source, tmp_path / 'out.ogg'], 1000)
     report = export_ogg(source, tmp_path / 'out.ogg', {'Name': 'Changed'} if reencode else None, reconcile_metadata=reencode)
     assert report['operation'] == ('encoded_to_vorbis' if reencode else 'copied_without_reencoding')
-    assert any('start and chart timing are unchanged' in w.lower() for w in report['metadata_warnings'])
     with sf.SoundFile(tmp_path / 'out.ogg') as out:
-        assert sum(len(b) for b in out.blocks(blocksize=65536, always_2d=True)) == decoded
+        got = sum(len(b) for b in out.blocks(blocksize=65536, always_2d=True))
+        stated = out.frames
+    assert any('start and chart timing are unchanged' in w.lower() for w in report['metadata_warnings']), (report, got, stated, decoded)
+    assert got == decoded
 
 
 def test_recording_far_shorter_than_its_header_is_refused(tmp_path, monkeypatch):
