@@ -11,7 +11,7 @@ from .appearance import primary
 
 class CleanerPanel(QWidget):
     def __init__(self,owner,four_fret=False):
-        super().__init__();self.four_fret=four_fret;self.owner=owner;self.rows=[];self.root=None;self.last_output=None;self.song_info_rows=[];self.fingerprint_cache={}
+        super().__init__();self.four_fret=four_fret;self.owner=owner;self.rows=[];self.root=None;self.last_output=None;self.song_info_rows=[];self.fingerprint_cache={};self.scan_metrics={}
         from .workspace import StepStrip,heading
         outer=QVBoxLayout(self);outer.setContentsMargins(18,14,18,14);outer.setSpacing(8)
         outer.addWidget(heading('Prepare your collection.' if four_fret else 'Clean existing difficulties.',
@@ -188,12 +188,12 @@ class CleanerPanel(QWidget):
         self.search.blockSignals(True);self.search.clear();self.search.blockSignals(False)
         self.filter.blockSignals(True);self.filter.setCurrentIndex(0);self.filter.blockSignals(False)
         self.detail_tabs.setCurrentWidget(self.details)
-        self.root=Path(path).resolve();self.fingerprint_cache={};self.source_label.setText(self.root.name or str(self.root));self.source_label.setToolTip(str(self.root));self.steps.set_step(0);self.output_path.setText(str(self.root.parent/('GH3 Four Fret Output' if self.four_fret else 'GH3 Cleaned Output')));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
+        self.root=Path(path).resolve();self.fingerprint_cache={};self.scan_metrics={};self.source_label.setText(self.root.name or str(self.root));self.source_label.setToolTip(str(self.root));self.steps.set_step(0);self.output_path.setText(str(self.root.parent/('GH3 Four Fret Output' if self.four_fret else 'GH3 Cleaned Output')));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
         options=self.inspection_options()
-        self.owner.run_job('Scanning charts and preparing cleanup review…',lambda cancel:scan_charts(self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),inspect_options=options,fingerprint_cache=self.fingerprint_cache),self.scanned,True)
+        self.owner.run_job('Scanning charts and preparing cleanup review…',lambda cancel:scan_charts(self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=self.scan_metrics),self.scanned,True)
     def scanned(self,rows):
         self.rows=rows;self.render();self.steps.set_step(1)
-        self.status.setText(f'{len(rows)} song folders found; {sum(not r["errors"] for r in rows)} ready for review. Select each row to inspect changes. Cancelled scans may show partial results.')
+        self.status.setText(f'{len(rows)} song folders found; {sum(not r["errors"] for r in rows)} ready for review. Scan: {self.scan_metrics.get("discovery_seconds",0):g}s discovery + {self.scan_metrics.get("inspection_seconds",0):g}s inspection. Select each row to inspect changes.')
     def render(self,preserve_selection=False):
         previous={self.rows[i]['path']:self.table.item(i,0).checkState() for i in range(min(len(self.rows),self.table.rowCount())) if self.table.item(i,0)} if preserve_selection else {}
         self.table.blockSignals(True)
@@ -304,7 +304,7 @@ class CleanerPanel(QWidget):
         if not path:return
         from datetime import datetime
         lines=['GH3 Chart Studio scan report',datetime.now().astimezone().isoformat(),
-               'Source: '+str(self.root),self.selection_summary.text()]
+               'Source: '+str(self.root),self.selection_summary.text(), 'SCAN PERFORMANCE: '+json.dumps(self.scan_metrics,sort_keys=True)]
         for row in self.rows:
             lines+=['',row['path'],'Title: '+row['metadata'].get('Name',''),
                     'Artist: '+row['metadata'].get('Artist',''),'Audio: '+row['audio']]

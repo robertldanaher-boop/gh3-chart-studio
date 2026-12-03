@@ -1,3 +1,11 @@
+# 0.18.17 — Faster audio inspection and measured folder discovery
+
+- The scan inspects the main recording's audio format, metadata, sample rate, channels and frame count using one SoundFile handle, instead of opening the file again for tag filling and sf.info. Validation and SHA-256 source fingerprinting remain in place.
+- Recursive discovery uses os.walk to filter chart/MIDI filenames before resolving and statting them. Symlinks are excluded; the same chart-preference and ambiguity rules remain.
+- Scan metrics record discovery and inspection durations and appear in the completion status and saved scan report.
+- Added regression tests for scan metrics and single audio metadata/header inspection. Actual speed improvements need validation with a real Facelift Pack and Windows CI; TheGHOST/Dolphin acceptance remains pending.
+- Runtime, package, README, changelog, and handoff versioned together; no release until tests pass.
+
 # 0.18.16 — Avoid repeated large audio hashes during scan review
 
 - Review-session SHA-256 cache reuses verified digests for unchanged chart, song.ini and audio files after toggling compatibility options or rechecking a song. File identity, size, modification time and change time must match for reuse.

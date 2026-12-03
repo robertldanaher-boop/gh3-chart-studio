@@ -3,6 +3,8 @@ import copy
 from fractions import Fraction
 import hashlib
 import json
+import os
+import time
 import traceback
 from datetime import datetime
 from pathlib import Path
@@ -112,13 +114,32 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                 row['warnings'].append('Separate audio tracks will be mixed into one song.ogg at their original levels: '+', '.join(p.name for p in stems)+'.')
             if plan['left_out']:
                 row['warnings'].append('Not mixed: '+'; '.join(f"{i['file']} ({i['reason']})" for i in plan['left_out']))
-        row['metadata']=fill_from_audio(song.metadata,chosen)
+        # Inspect each recording once. Metadata, sample rate and format are all
+        # read from the same open decoder handle, avoiding repeated sf.info/open.
+        if chosen is None:
+            row['errors'].append('No unambiguous full-mix audio: select the matching recording')
+        else:
+            row['audio']=str(chosen)
+            for track in (stems or [chosen]):
+                try:
+                    with sf.SoundFile(track) as stream:
+                        if stream.channels not in (1,2) or stream.frames<=0:
+                            raise ChartError('Audio must be nonempty mono/stereo')
+                        if Path(track)==Path(chosen):
+                            row['audio_format']=stream.format+'/'+stream.subtype
+                            row['audio_samplerate']=stream.samplerate
+                            row['source_audio_tags']=stream.copy_metadata()
+                            if not stems:row['audio_tags']=row['source_audio_tags']
+                    row['hashes'][str(track)]=fingerprint(track,fingerprint_cache)
+                except Exception as exc:
+                    row['errors'].append(f'Audio ({Path(track).name}): '+str(exc))
+        row['metadata']=fill_from_audio(song.metadata,chosen,tags=row.get('source_audio_tags'))
         # Renaming tools prefix "1. ", "3." to Artist/Title; remove them (manual edits below still win).
         from .song_identity import clean_track_numbers
         row['metadata'],prefix_changes=clean_track_numbers(row['metadata'])
         if prefix_changes:
             row['changes']+=prefix_changes
-            row['warnings'].append('Removed track-number prefix: '+'; '.join(f"{c['field']} \"{c['from']}\" -> \"{c['to']}\"" for c in prefix_changes))
+            row['warnings'].append('Removed track-number prefix: '+'; '.join(str(c['field'])+': '+repr(c['from'])+' -> '+repr(c['to']) for c in prefix_changes))
         if metadata is not None:row['metadata'].update({k:v for k,v in metadata.items() if k in FIELDS})
         song.metadata.update(row['metadata'])
         for field in ('Name','Artist'):
@@ -126,18 +147,6 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                 row['errors'].append(f'Missing {field}: enter and verify metadata')
         missing=[f for f in ('Album','Year','Genre','Charter') if not song.metadata.get(f,'').strip()]
         if missing:row['warnings'].append('Optional metadata missing: '+', '.join(missing))
-        if chosen is None:row['errors'].append('No unambiguous full-mix audio: select the matching recording')
-        else:
-            row['audio']=str(chosen)
-            for track in (stems or [chosen]):
-                try:
-                    with sf.SoundFile(track) as f:
-                        if f.channels not in (1,2) or f.frames<=0:raise ChartError('Audio must be nonempty mono/stereo')
-                        if Path(track)==Path(chosen):
-                            row['audio_format']=f.format+'/'+f.subtype
-                            if not stems:row['audio_tags']=f.copy_metadata()
-                    row['hashes'][str(track)]=fingerprint(track,fingerprint_cache)
-                except Exception as exc:row['errors'].append(f'Audio ({Path(track).name}): '+str(exc))
         if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
         meter_changes,unresolved=rewrite_meters_as_quarters(song,neutralize_odd_meters=neutralize_odd_meters)
         row['changes']+=meter_changes
@@ -163,14 +172,14 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             if not review_current:
                 row['errors'].append('Synchronization review expired: chart/audio/song.ini changed. Review synchronization again.')
             elif row.get('audio_format'):
-                rate=sf.info(row['audio']).samplerate
+                rate=row['audio_samplerate']
                 song,plan=normalize(song,float(sync_review['shift_ms']),rate)
                 row['sync_review']=copy.deepcopy(sync_review);row['synchronization']=plan
                 row['changes'].append(plan)
         # User-selected default: song.ini delay is authoritative. Chart Offset is
         # never added. Missing delay means zero. An explicit manual review wins.
         if sync_review is None and (offset or delay) and row.get('audio_format'):
-            rate=sf.info(row['audio']).samplerate
+            rate=row['audio_samplerate']
             song,plan=normalize(song,delay,rate)
             plan.update(action='automatically normalize using song.ini delay',
                         policy='song.ini delay only; chart Offset ignored; missing delay = 0',
@@ -216,16 +225,25 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
     return row
 
 
-def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None):
+def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None):
     root=Path(root).resolve()
     if not root.is_dir():raise ChartError('Choose a song folder or parent directory')
+    discovery_start=time.perf_counter()
     groups={}
-    for p in root.rglob('*'):
+    # os.walk already enumerates directories, while matching only filenames
+    # avoids constructing Path/stat objects for unrelated audio and artwork.
+    for directory, _subdirs, filenames in os.walk(root,followlinks=False):
         if cancel():break
-        if p.is_file() and not p.is_symlink() and p.suffix.lower() in ('.chart','.mid','.midi'):
-            if not p.resolve().is_relative_to(root):continue
-            groups.setdefault(p.parent,[]).append(p)
+        folder=Path(directory)
+        for name in filenames:
+            if cancel():break
+            if Path(name).suffix.lower() not in ('.chart','.mid','.midi'):continue
+            p=folder/name
+            if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(root):continue
+            groups.setdefault(folder,[]).append(p)
             if len(groups)>2000:raise ChartError('Over 2,000 song folders; select a smaller directory')
+    discovery_seconds=time.perf_counter()-discovery_start
+    inspect_start=time.perf_counter()
     rows=[]
     for index,(folder,paths) in enumerate(sorted(groups.items()),1):
         if cancel():break
@@ -239,6 +257,8 @@ def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,
         row=inspect_chart(choices[0],fingerprint_cache=fingerprint_cache,**(inspect_options or {}))
         if len(paths)>1:row['warnings'].append('Selected '+choices[0].name+'; other chart/MIDI alternatives in this folder were not exported.')
         rows.append(row)
+    if scan_metrics is not None:
+        scan_metrics.update(discovery_seconds=round(discovery_seconds,3),inspection_seconds=round(time.perf_counter()-inspect_start,3),songs=len(rows),folders=len(groups))
     return rows
 
 

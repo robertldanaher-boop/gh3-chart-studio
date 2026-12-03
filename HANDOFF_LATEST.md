@@ -1,3 +1,17 @@
+# GH3 Chart Studio — v0.18.17 performance handoff (December 3, 2026)
+
+Active branch `fix/reviewed-sysex-odd-meter-cleanup`, PR #2 at https://github.com/robertldanaher-boop/gh3-chart-studio. Code remains under review; latest stable published release remains 0.18.11 until manual acceptance. Version bump mandatory for every code change across runtime, pyproject, README, CHANGELOG, HANDOFF; installer filename derives from app version.
+
+## New v0.18.17 optimizations
+- `cleaner.inspect_chart` opens each recording via `sf.SoundFile` once for format, tags, channels, frames, sample rate; reuses primary-recording tags in `song_identity.fill_from_audio(...,tags=)` and `audio_samplerate` for normalization. Keep validation and fingerprinting; regression checks one main audio open. Be cautious about missing or corrupt source audio and stem mixing.
+- `cleaner.scan_charts` now traverses with `os.walk(...,followlinks=False)` and filters extension before making/resolving/statting chart paths. Maintains 2000-song limit, symlink safety, chart preference, cancellation, and progress semantics. Metrics are provided via optional mutable `scan_metrics` dict. GUI shows discovery and inspection seconds, includes JSON in saved scan report.
+- v0.18.16 already caches SHA-256 across review-session rechecks, but `export_cleaned` recomputes full hashes, rejects changed files. Do not weaken this.
+- Tests `test_scan_reports_discovery_and_inspection_times` and `test_scan_reads_audio_header_and_tags_once` added. Inspect Windows CI after commit; do not claim improved measured speed until user runs their 35-song pack. Add log/profiling if needed.
+- Remaining: targeted GUI row updates instead of rebuilding the queue; further optimization could avoid parsing the same chart multiple times when selecting variants, but must preserve all metadata/HOPO/time-signature changes. Avoid adding redundant buttons and separate scanning modes.
+- No original file modification. Default-off SysEx/odd-meter overrides and separate compatibility-test exports remain. Real TheGHOST and Dolphin play acceptance still required for the eight previously blocked songs.
+
+---
+
 # GH3 Chart Studio — v0.18.16 scan-speed handoff (December 3, 2026)
 
 Active branch: `fix/reviewed-sysex-odd-meter-cleanup`, PR #2, at https://github.com/robertldanaher-boop/gh3-chart-studio. v0.18.16 is a review build pending Windows CI; stable published release remains v0.18.11. Every code change must bump runtime/package/README/CHANGELOG/HANDOFF; installer filename follows the runtime version.

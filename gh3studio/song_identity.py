@@ -48,15 +48,17 @@ def plan_audio_tags(original_tags,metadata):
     return desired,changes
 
 
-def fill_from_audio(metadata,audio_path):
+def fill_from_audio(metadata,audio_path,tags=None):
+    """Merge recording tags without reopening audio when tags were inspected."""
     result=dict(metadata)
-    if audio_path and Path(audio_path).is_file():
+    if tags is None and audio_path and Path(audio_path).is_file():
         try:
             with sf.SoundFile(audio_path) as source:tags=source.copy_metadata()
-            for field,tag in AUDIO_FIELDS.items():
-                if not result.get(field,'').strip() or result.get(field,'').strip().lower() in ('unknown','unknown artist'):
-                    if tags.get(tag):result[field]=tags[tag]
-        except (OSError,RuntimeError):pass  # Audio validation reports errors during export.
+        except (OSError,RuntimeError):tags={}
+    tags=tags or {}
+    for field,tag in AUDIO_FIELDS.items():
+        if not result.get(field,'').strip() or result.get(field,'').strip().lower() in ('unknown','unknown artist'):
+            if tags.get(tag):result[field]=tags[tag]
     return result
 
 

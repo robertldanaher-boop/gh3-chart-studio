@@ -65,6 +65,31 @@ def test_review_cache_reuses_audio_hash_but_export_rehashes(tmp_path, monkeypatc
     assert result[0]['status']=='failed' and 'changed' in result[0]['error']
 
 
+def test_scan_reports_discovery_and_inspection_times(tmp_path):
+    fixture(tmp_path/'songs'/'song')
+    # Unrelated files are traversed without being treated as chart candidates.
+    (tmp_path/'songs'/'song'/'cover.png').write_bytes(b'not a chart')
+    metrics={}
+    rows=scan_charts(tmp_path/'songs',scan_metrics=metrics)
+    assert len(rows)==1 and not rows[0]['errors']
+    assert metrics['songs']==1 and metrics['folders']==1
+    assert metrics['discovery_seconds']>=0 and metrics['inspection_seconds']>=0
+
+
+def test_scan_reads_audio_header_and_tags_once(tmp_path,monkeypatch):
+    chart=fixture(tmp_path/'songs'/'song')
+    original=sf.SoundFile
+    calls=[]
+    def open_track(path,*args,**kwargs):
+        if str(path)==str(chart.parent/'song.wav'):
+            calls.append(str(path))
+        return original(path,*args,**kwargs)
+    monkeypatch.setattr(sf,'SoundFile',open_track)
+    row=inspect_chart(chart)
+    assert not row['errors']
+    assert len(calls)==1
+
+
 def test_missing_metadata_and_audio_block_until_corrected(tmp_path):
     path=fixture(tmp_path/'source',{'Name':'unknown','Artist':'unknown'})
     (path.parent/'song.wav').rename(path.parent/'preview.wav')
