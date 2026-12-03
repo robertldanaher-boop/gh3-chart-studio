@@ -33,7 +33,12 @@ Bob's 0.18.8 run: 25 exported, 10 failed. Fixed (tests/test_pack_tolerance.py):
   counted with blocks() wrongly suggested Windows decodes to the header length.)
   The read-back error now names expected vs actual frames/Hz/channels/format;
   ask Bob for the new cleanup.log line (or Slash's song.ogg) if it still fails.
-- Still open: Guitar SysEx MIDI (Nothing More); 7/8-type meters; in-game checks.
+- Windows CI run 47148057967 (b991819): first attempt hung >40 min in
+  test_gui.py::test_real_media_playback_pause_and_seek (real Qt/FFmpeg playback;
+  untouched code, known intermittent area) and was cancelled; rerun: 419 passed,
+  including the real crafted over-long Ogg (copied and re-encoded).
+- Still open: Guitar SysEx MIDI (Nothing More); 7/8-type meters; in-game checks;
+  the playback test hang can also stall Bob's install-time test run.
 
 ## Previous 0.18.8 update (Claude) — test fix for blocked PowerShell scripts
 
