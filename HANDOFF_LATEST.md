@@ -1,12 +1,24 @@
-# GH3 Chart Studio — 0.18.10 handoff
+# GH3 Chart Studio — 0.18.11 handoff
 
-Prepared December 3, 2026 (0.18.10/0.18.9/0.18.8/0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
+Prepared December 3, 2026 (0.18.11/0.18.10/0.18.9/0.18.8/0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
 Claude). Give the next assistant this file and GH3_Chart_Studio_v0_18_6.zip, or
 point it at the GitHub repo below. The ZIP's repository.bundle holds the full
 history: `git clone repository.bundle studio`, then `git checkout main`.
 Release commit is RELEASE_COMMIT.txt in the ZIP.
 
-## Current 0.18.10 update (Claude) — skip blocked songs
+## Current 0.18.11 update (Claude) — no MIDI output
+
+Bob: "if the Guitar Hero games don't use MIDI, get rid of it." Output only:
+service.export_bundle writes/validates notes.chart (no notes.mid, no
+midi_profile, no MIDI warnings). midiio.write_midi stays (tests build MIDI
+fixtures with it; test_midi_wire_and_phrases checks it directly). MIDI input
+(read_midi, Modern/Legacy reader option) is unchanged and required: several of
+Bob's songs only ship notes.mid. output_replace still manages notes.mid so stale
+copies are removed. Not changed: editing.py's error text still says "paired MIDI
+export cannot preserve" for retained-difficulty markers; that restriction was
+kept as-is rather than relaxed without a test.
+
+## Previous 0.18.10 update (Claude) — skip blocked songs
 
 Bob: "if the error is something that can't be fixed ... offer to skip". cleaner_gui
 browse_export: checked rows with errors -> show_blocked() lists them in Results

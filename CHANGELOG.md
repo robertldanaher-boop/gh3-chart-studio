@@ -1,3 +1,10 @@
+# 0.18.11 — Exports no longer include notes.mid
+
+GH3 itself reads neither .chart nor .mid: TheGHOST converts whichever one it is given. Its MIDI importer drops sustains shorter than 160 ticks, so notes.chart was always the recommended file and notes.mid was a redundant second copy.
+- Single-song exports (converter, audio drafts, variations, Orange-only copies) now write notes.chart, song.ini, validation.json and settings.json. The collection cleaner already wrote no MIDI.
+- Re-exporting into a folder that has an old notes.mid from an earlier version removes it, as before.
+- MIDI is still read as an input: songs that only come as notes.mid (Attack Attack!, Machine Head, Frankenstein, Red Hot Chili Peppers, Nothing More) still import and export as notes.chart.
+
 # 0.18.10 — Offer to skip songs that can't be exported
 
 - When checked songs are blocked (a problem found during the scan, such as a 7/8 meter, an unsupported MIDI format or a broken chart), Start cleaning no longer sends them into the export to fail. The Results tab lists each one with its reason, and a "Skip N and export M" button exports the rest. Fix a song instead and it becomes ready.

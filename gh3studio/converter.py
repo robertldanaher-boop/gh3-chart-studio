@@ -78,6 +78,6 @@ def convert(song, settings=Settings(), cancelled=lambda:False):
                            'This conversion does not analyze audio. Use Audio Analysis and Listen & Sync to review synchronization.',
                            'TheGHOST MIDI discards sustains below 160 ticks; prefer .chart. Both importers may alter sustain lengths across tempo changes.',
                            'Legacy MIDI phrase export: Medium Star Power pitch 79. Modern shared pitch 116 is input-only.',
-                           'Nonzero Offset blocks paired export. Apply timing offsets explicitly in TheGHOST.']
+                           'Nonzero Offset blocks export. Apply timing offsets explicitly in TheGHOST.']
     if dropped_gems: report['warnings'].append(f'{dropped_gems} gems removed by density/chord settings; see counts above.')
     return result,report

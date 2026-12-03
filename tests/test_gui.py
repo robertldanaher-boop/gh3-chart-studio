@@ -29,7 +29,7 @@ def test_gui_workflow(tmp_path,app):
     assert window.converted and window.export_button.isEnabled()
     assert len(window.preview.scene().items())>20
     window.export_to(tmp_path/'gui-output'); wait(window)
-    assert (tmp_path/'gui-output'/'notes.mid').exists() and 'Export verified' in window.log.toPlainText()
+    assert (tmp_path/'gui-output'/'notes.chart').exists() and not (tmp_path/'gui-output'/'notes.mid').exists() and 'Export verified' in window.log.toPlainText()
     window.sliders['Density'].setValue(1)
     assert window.converted is None and not window.export_button.isEnabled()
     window.close()
@@ -63,7 +63,7 @@ def test_pattern_library_scan_browse_rate_generate_export(tmp_path,app):
     w.variant_choice.setCurrentIndex(2)
     assert w.report['variant']=='Melodic Technical'
     w.export_to(tmp_path/'variant');wait(w)
-    assert (tmp_path/'variant'/'notes.mid').exists()
+    assert (tmp_path/'variant'/'notes.chart').exists() and not (tmp_path/'variant'/'notes.mid').exists()
     w.close()
 
 def test_audio_gui_analyze_draft_compare_export(tmp_path,app):
@@ -81,7 +81,7 @@ def test_audio_gui_analyze_draft_compare_export(tmp_path,app):
     w.audio.compare();wait(w)
     assert w.audio.last_diagnostics['median_abs_error_ms']<1
     w.export_to(tmp_path/'audio-result');wait(w)
-    assert (tmp_path/'audio-result'/'notes.mid').exists()
+    assert (tmp_path/'audio-result'/'notes.chart').exists() and not (tmp_path/'audio-result'/'notes.mid').exists()
     w.audio.sensitivity.setValue(5)
     assert w.audio.analysis is None and not w.audio.draft_button.isEnabled()
     w.close()
@@ -140,7 +140,7 @@ def test_playback_shift_preview_apply_undo_redo_export(tmp_path,app):
     panel.undo();assert w.converted is original and w.converted.tracks['Medium']==notes
     panel.redo();assert w.converted is changed
     w.export_to(tmp_path/'timing-output');wait(w)
-    assert (tmp_path/'timing-output'/'notes.mid').exists()
+    assert (tmp_path/'timing-output'/'notes.chart').exists() and not (tmp_path/'timing-output'/'notes.mid').exists()
     w.close()
 
 
@@ -190,7 +190,7 @@ def test_guided_audio_review_excludes_attack_and_stays_in_workspace(tmp_path,app
     assert w.report['attack_review']['excluded_times_seconds']==[excluded]
     assert all(abs(w.converted.seconds(n.tick)-excluded)>.001 for n in w.converted.tracks['Medium'])
     w.export_to(tmp_path/'reviewed');wait(w)
-    assert (tmp_path/'reviewed'/'notes.mid').exists()
+    assert (tmp_path/'reviewed'/'notes.chart').exists() and not (tmp_path/'reviewed'/'notes.mid').exists()
     audio.show_analysis();audio.onsets.select_all(False)
     assert not audio.draft_button.isEnabled() and w.converted is None and not audio.export_button.isEnabled()
     w.close()

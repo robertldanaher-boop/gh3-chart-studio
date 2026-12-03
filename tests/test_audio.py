@@ -8,6 +8,7 @@ from gh3studio.audio_analysis import analyze_audio,AudioSettings
 from gh3studio.audio_chart import make_draft,alignment_report,TempoClock
 from gh3studio.model import Song,Note,ChartError
 from gh3studio.service import export_bundle
+from gh3studio.chartio import read_chart
 
 RATE=22050
 
@@ -88,7 +89,7 @@ def test_draft_roundtrip_and_no_orange(recording,tmp_path):
     assert all(n.length==0 for n in song.tracks['Medium']) and song.phrases['Medium']==[]
     assert report['max_tick_rounding_error_ms']<1
     export_bundle(song,report,tmp_path/'audio-export',recording[0])
-    assert (tmp_path/'audio-export'/'notes.mid').is_file()
+    assert (tmp_path/'audio-export'/'notes.chart').is_file() and not (tmp_path/'audio-export'/'notes.mid').exists()
 
 def test_preserves_authored_tempo_map_and_source(recording):
     import copy
@@ -143,7 +144,5 @@ def test_preserve_existing_end_and_full_unicode_title(recording,tmp_path):
     a=analyze_audio(recording[0]);template=Song(metadata={'Name':'曲 — Demo'},tracks={'Expert':[Note(0,4)]},events=[(10000,'end')])
     song,report=make_draft(a,template=template)
     assert (10000,'end') in song.events
-    details=export_bundle(song,report,tmp_path/'unicode')
-    assert any('Unicode' in w for w in details['warnings'])
-    from gh3studio.midiio import read_midi
-    assert read_midi(tmp_path/'unicode'/'notes.mid','legacy').metadata['Name']=='曲 — Demo'
+    export_bundle(song,report,tmp_path/'unicode')
+    assert read_chart(tmp_path/'unicode'/'notes.chart').metadata['Name']=='曲 — Demo'

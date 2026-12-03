@@ -5,7 +5,7 @@ import shutil
 import tempfile
 from pathlib import Path
 from .chartio import read_chart, write_chart
-from .midiio import read_midi, write_midi
+from .midiio import read_midi
 from .validation import ensure_valid
 from .model import ChartError, Note
 from . import __version__
@@ -34,21 +34,25 @@ def load(path, phrase_mode='modern', *, learning_only=False, cleanup=False):
     return song
 
 def export_bundle(song, report, destination, source_path=None):
-    """Stage, reopen, verify, then rename a new directory; never overwrite."""
+    """Stage, reopen, verify, then rename a new directory; never overwrite.
+
+    Writes notes.chart only. GH3 reads neither .chart nor .mid; TheGHOST imports
+    either, and its MIDI importer drops sustains under 160 ticks, so .chart is the
+    one to use. MIDI is still read as an input format (read_midi).
+    """
     destination=Path(destination)
     if destination.exists(): raise ChartError('Output folder already exists. Choose a new folder name.')
     ensure_valid(song,True)
     if float(song.metadata.get('Offset','0'))!=0:
-        raise ChartError('Nonzero chart Offset cannot be applied equivalently by TheGHOST MIDI. Set Offset to zero in a copy and apply the original offset explicitly in TheGHOST.')
+        raise ChartError('Nonzero chart Offset cannot be applied equivalently by TheGHOST. Set Offset to zero in a copy and apply the original offset explicitly in TheGHOST.')
     destination.parent.mkdir(parents=True,exist_ok=True)
     staging=Path(tempfile.mkdtemp(prefix='.gh3-stage-',dir=destination.parent))
     try:
-        write_chart(song,staging/'notes.chart'); write_midi(song,staging/'notes.mid')
+        write_chart(song,staging/'notes.chart')
         checks={}
-        for name,reader in [('notes.chart',read_chart),('notes.mid',lambda p:read_midi(p,'legacy'))]:
+        for name,reader in [('notes.chart',read_chart)]:
             reopened=reader(staging/name); ensure_valid(reopened,True)
-            expected = song.tracks if name.endswith('.chart') else {d:[Note(n.tick,n.lane,max(1,n.length)) for n in ns] for d,ns in song.tracks.items()}
-            if reopened.tracks != expected: raise ChartError(f'{name}: note read-back mismatch')
+            if reopened.tracks != song.tracks: raise ChartError(f'{name}: note read-back mismatch')
             if reopened.signatures != song.signatures or reopened.events != song.events: raise ChartError(f'{name}: timing/event read-back mismatch')
             for diff in song.tracks:
                 if reopened.phrases.get(diff,[]) != song.phrases.get(diff,[]): raise ChartError(f'{name}: phrase read-back mismatch')
@@ -62,14 +66,10 @@ def export_bundle(song, report, destination, source_path=None):
         parser=configparser.ConfigParser(interpolation=None)
         parser['song']={k.lower():str(v) for k,v in song.metadata.items() if k in ('Name','Artist','Album','Year','Genre','Charter')}
         with (staging/'song.ini').open('w',encoding='utf-8') as f: parser.write(f)
-        details=dict(report,exports=checks,version=__version__,midi_profile='TheGHOST legacy per-difficulty phrases; Medium star power = 79')
+        details=dict(report,exports=checks,version=__version__)
         details['warnings']=list(details.get('warnings',[]))+[
-            'MIDI zero-length chart gems use 1 tick note duration; MIDI imports preserve their actual duration, including 1-tick notes.',
-            'TheGHOST legacy MIDI parser discards sustains shorter than 160 ticks. Prefer notes.chart for short sustains.',
             'TheGHOST may alter sustain lengths, especially across tempo changes. In-game verification is pending.',
-            'Audio files are not copied. Import the original audio in TheGHOST. Choose either notes.chart OR notes.mid.']
-        if song.metadata.get('Name','').encode('latin-1',errors='replace').decode('latin-1')!=song.metadata.get('Name',''):
-            details['warnings'].append('MIDI track title uses Latin-1 replacement characters; the complete Unicode title is retained in song.ini and application MIDI metadata.')
+            'Audio files are not copied. Import notes.chart and the original audio in TheGHOST.']
         if source_path:
             digest=hashlib.sha256()
             with Path(source_path).open('rb') as source:

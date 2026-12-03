@@ -56,9 +56,9 @@ def test_orange_only_copy_preserves_tracks_timing_and_exports(tmp_path,difficult
     assert result.phrases['Medium']==original.phrases[difficulty]
     assert result.tempos==original.tempos and result.events==original.events
     export_bundle(result,report,tmp_path/'out')
-    chart=read_chart(tmp_path/'out'/'notes.chart');midi=read_midi(tmp_path/'out'/'notes.mid','legacy')
-    assert chart.tracks['Medium']==expected
-    assert all(n.lane<4 for n in midi.tracks['Medium'])
+    chart=read_chart(tmp_path/'out'/'notes.chart')
+    assert chart.tracks['Medium']==expected and all(n.lane<4 for n in chart.tracks['Medium'])
+    assert not (tmp_path/'out'/'notes.mid').exists()
     assert chart.tracks['Expert']==original.tracks['Expert']
 
 

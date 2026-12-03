@@ -49,10 +49,13 @@ def test_random_roundtrip(seed,tmp_path):
     export_bundle(result,report,tmp_path/'out')
     assert all(n.lane<4 for n in read_chart(tmp_path/'out'/'notes.chart').tracks['Medium'])
 def test_midi_wire_and_phrases(song,tmp_path):
+    # 0.18.11: exports are notes.chart only; the MIDI writer is still checked directly.
     original=FIXTURE.read_bytes(); result,report=convert(song)
     details=export_bundle(result,report,tmp_path/'out',FIXTURE)
     assert FIXTURE.read_bytes()==original
-    mid=mido.MidiFile(tmp_path/'out'/'notes.mid'); guitar=next(t for t in mid.tracks if t.name=='PART GUITAR')
+    assert not (tmp_path/'out'/'notes.mid').exists() and set(details['exports'])=={'notes.chart'}
+    write_midi(result,tmp_path/'notes.mid')
+    mid=mido.MidiFile(tmp_path/'notes.mid'); guitar=next(t for t in mid.tracks if t.name=='PART GUITAR')
     active=set(); seen=set(); absolute=0; onsets=[]
     for m in guitar:
         absolute+=m.time
@@ -63,8 +66,8 @@ def test_midi_wire_and_phrases(song,tmp_path):
             assert m.note in active; active.remove(m.note)
     assert not active and 76 not in seen and 79 in seen and 116 not in seen
     assert set(onsets)=={n.tick for n in result.tracks['Medium']}
-    assert details['exports']['notes.mid']['reopened']
-    reopened=read_midi(tmp_path/'out'/'notes.mid','legacy')
+    assert details['exports']['notes.chart']['reopened']
+    reopened=read_midi(tmp_path/'notes.mid','legacy')
     assert reopened.metadata==result.metadata and reopened.phrases['Medium']==result.phrases['Medium']
 @pytest.mark.parametrize('fmt',['chart','mid'])
 def test_reimport(song,tmp_path,fmt):
@@ -136,7 +139,7 @@ def test_fractional_bpm_and_cross_tempo_sustain(tmp_path):
     result,report=convert(song)
     assert result.tracks['Medium'][0].length==384
     details=export_bundle(result,report,tmp_path/'out')
-    assert details['exports']['notes.mid']['max_tempo_boundary_drift_ms']<1
+    assert details['exports']['notes.chart']['max_tempo_boundary_drift_ms']<1
     assert read_chart(tmp_path/'out'/'notes.chart').tempos==song.tempos
 
 def test_high_tick_rejected():
