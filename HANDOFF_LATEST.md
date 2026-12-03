@@ -17,6 +17,8 @@ Bob's songs only ship notes.mid. output_replace still manages notes.mid so stale
 copies are removed. Not changed: editing.py's error text still says "paired MIDI
 export cannot preserve" for retained-difficulty markers; that restriction was
 kept as-is rather than relaxed without a test.
+test_failure_atomic now breaks write_chart instead of write_midi.
+Windows CI run 47162947440 (f5987cd): 421 passed.
 
 ## Previous 0.18.10 update (Claude) — skip blocked songs
 
