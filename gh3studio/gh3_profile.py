@@ -4,13 +4,13 @@ Bob plays guitar only on GH3 Wii: no drums, microphone, keys or 6-fret. Charts
 already contain only the four guitar difficulties (other instrument sections are
 never written). This module also trims:
 
-* [Events]: keeps practice sections ("section ...", prc_...) and "end"; removes
-  lyrics, vocal phrase markers, crowd/lighting/venue cues and other Rock Band /
-  Clone Hero events GH3 does not use;
+* [Events]: keeps TheGHOST-readable "section ..." and "end" markers,
+  normalizes section_*/bracketed markers, drops prc_* and other unsupported
+  lyrics, vocal phrase, crowd/lighting/venue cues;
 * chart [Song] header: song identity, Offset, Resolution, preview times and
   MusicStream only (drops other instrument streams, Player2, Difficulty, ...);
-* song.ini: identity, length, delay, preview times and guitar settings only
-  (drops drums/vocals/keys/bass/GHL difficulties, pro-drums, video, icons ...).
+* song.ini: identity, length, delay and preview times only;
+  Clone Hero-specific HOPO/difficulty controls are input-only and dropped.
 
 Audio is untouched: song.ogg stays the complete song (drums and vocals are part of
 the music even when nobody plays them). Everything removed is listed in
