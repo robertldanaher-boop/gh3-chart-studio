@@ -38,6 +38,14 @@ See [0.7.3 Windows test steps](docs/M7_3_WINDOWS_GUIDE.md), including small-wind
 playback, export and reserved-tool checks. Setup failures are recorded in
 `start_windows.log` and `startup_bootstrap.log`.
 
+## GH3 Wii import format and compatibility
+
+TheGHOST imports `notes.chart` or MIDI, but the output for Guitar Hero III Wii should use **`notes.chart`**, `song.ogg` (full mix) and `song.ini`. GH3 Chart Studio **keeps MIDI as an input format** for sources that have only `notes.mid` and **does not export notes.mid**; a stale output MIDI is removed when re-exporting a song folder.
+
+On the review branch, exports also enforce the GH3 compatibility gate across **every included difficulty**: no Orange in Medium, no unsupported gameplay markers, only legacy-readable sections/end events, validated /4 output meter, and conservative note-count limits from the TheGHOST FAQ. Only valid `N 5` / `E *` HOPO flips are retained. Imported open/tap events or odd meters are **not silently assumed playable**. In Clean/Prepare workspaces, optional reviewed SysEx and odd-meter compatibility changes are available for otherwise blocked songs.
+
+A green automated test run is **not** proof that the finished GH3 Wii ISO plays. Follow the [GH3 Wii / TheGHOST acceptance checklist](docs/GH3_WII_ACCEPTANCE_CHECKLIST.md) and test in Dolphin. All new changes are unreleased until the review branch is approved.
+
 ## Clean existing songs
 
 Choose one song folder or a parent collection; scanning is recursive. The queue
