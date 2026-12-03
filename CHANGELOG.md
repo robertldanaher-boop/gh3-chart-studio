@@ -1,3 +1,10 @@
+# 0.18.18 — Deep subfolder discovery diagnostics
+
+- Explicitly verifies nested song collections through seven or more subdirectory levels with a regression test covering several packs and unrelated files. The scanner already uses recursive os.walk; this patch does not impose or remove a depth limit.
+- Counts visited directories, discovered chart candidates and maximum subfolder depth; displays the coverage in the scan summary and saves it to the existing diagnostic report.
+- Clearer collection-folder picker and help text; empty result explains that only unpacked .chart/.mid files are recognized (ZIP/.sng are not unpacked automatically).
+- Source files remain unchanged and full export integrity checks are preserved. Need Windows CI and a scan of the user's actual nested directory layout before claiming their missing songs are discovered.
+
 # 0.18.17 — Faster audio inspection and measured folder discovery
 
 - The scan inspects the main recording's audio format, metadata, sample rate, channels and frame count using one SoundFile handle, instead of opening the file again for tag filling and sf.info. Validation and SHA-256 source fingerprinting remain in place.

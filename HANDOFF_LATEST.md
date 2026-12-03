@@ -1,3 +1,11 @@
+# GH3 Chart Studio — v0.18.18 nested folder discovery handoff (December 3, 2026)
+
+Active branch: `fix/reviewed-sysex-odd-meter-cleanup`, PR #2. User verified v0.18.17 installer and reports song collection scan needs to search deeper into subdirectories. Review of current `scan_charts` confirms it already uses recursive `os.walk(root, followlinks=False)` with **no depth limit**. Therefore do not misrepresent this patch as newly enabling recursion; added regression for songs nested 5–7+ levels, metrics for directories visited, max directory depth and chart candidates, clear UI messaging for empty scans and choosing top-level parent folder. ZIP and .sng archive contents are **not** discovered because app does not unpack them; Windows symlink/junction handling and actual source layout may explain gaps. Ask for representative directory layout or diagnostic report if missing songs persist.
+
+Windows code/tests must pass, manually compare scan counts to actual source folders, and test TheGHOST/Dolphin for the 8 originally blocked songs. Correctly tagged pre-release installer must be attached to GitHub Release; no automatic main release until approved. Every fix bumps version in `gh3studio/__init__.py`, `pyproject.toml`, README, CHANGELOG and HANDOFF. Original songs must remain untouched. See previous handoff history below.
+
+---
+
 # GH3 Chart Studio — v0.18.17 performance handoff (December 3, 2026)
 
 Active branch `fix/reviewed-sysex-odd-meter-cleanup`, PR #2 at https://github.com/robertldanaher-boop/gh3-chart-studio. Code remains under review; latest stable published release remains 0.18.11 until manual acceptance. Version bump mandatory for every code change across runtime, pyproject, README, CHANGELOG, HANDOFF; installer filename derives from app version.

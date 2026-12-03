@@ -230,17 +230,23 @@ def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,
     if not root.is_dir():raise ChartError('Choose a song folder or parent directory')
     discovery_start=time.perf_counter()
     groups={}
+    visited_directories=0
+    deepest_directory=0
+    chart_candidates=0
     # os.walk already enumerates directories, while matching only filenames
     # avoids constructing Path/stat objects for unrelated audio and artwork.
     for directory, _subdirs, filenames in os.walk(root,followlinks=False):
         if cancel():break
         folder=Path(directory)
+        visited_directories+=1
+        deepest_directory=max(deepest_directory,len(folder.relative_to(root).parts))
         for name in filenames:
             if cancel():break
             if Path(name).suffix.lower() not in ('.chart','.mid','.midi'):continue
             p=folder/name
             if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(root):continue
             groups.setdefault(folder,[]).append(p)
+            chart_candidates+=1
             if len(groups)>2000:raise ChartError('Over 2,000 song folders; select a smaller directory')
     discovery_seconds=time.perf_counter()-discovery_start
     inspect_start=time.perf_counter()
@@ -258,7 +264,7 @@ def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,
         if len(paths)>1:row['warnings'].append('Selected '+choices[0].name+'; other chart/MIDI alternatives in this folder were not exported.')
         rows.append(row)
     if scan_metrics is not None:
-        scan_metrics.update(discovery_seconds=round(discovery_seconds,3),inspection_seconds=round(time.perf_counter()-inspect_start,3),songs=len(rows),folders=len(groups))
+        scan_metrics.update(discovery_seconds=round(discovery_seconds,3),inspection_seconds=round(time.perf_counter()-inspect_start,3),songs=len(rows),folders=len(groups),directories_visited=visited_directories,max_depth=deepest_directory,chart_candidates=chart_candidates)
     return rows
 
 

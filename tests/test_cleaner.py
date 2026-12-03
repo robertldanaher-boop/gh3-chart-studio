@@ -65,6 +65,20 @@ def test_review_cache_reuses_audio_hash_but_export_rehashes(tmp_path, monkeypatc
     assert result[0]['status']=='failed' and 'changed' in result[0]['error']
 
 
+def test_collection_scan_finds_deeply_nested_songs_and_reports_depth(tmp_path):
+    root=tmp_path/'songs'
+    first=fixture(root/'Pack One'/'Disc A'/'Set 1'/'Artist'/'Song One')
+    second=fixture(root/'Pack Two'/'Extras'/'Collections'/'Subpack'/'Band'/'Album'/'Song Two')
+    (root/'Pack Two'/'readme.txt').write_text('irrelevant',encoding='utf-8')
+    metrics={}
+    rows=scan_charts(root,scan_metrics=metrics)
+    assert len(rows)==2 and not any(row['errors'] for row in rows)
+    assert {row['path'] for row in rows}=={str(first),str(second)}
+    assert metrics['max_depth']>=7
+    assert metrics['directories_visited']>=9
+    assert metrics['chart_candidates']==2
+
+
 def test_scan_reports_discovery_and_inspection_times(tmp_path):
     fixture(tmp_path/'songs'/'song')
     # Unrelated files are traversed without being treated as chart candidates.

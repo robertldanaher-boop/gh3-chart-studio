@@ -41,8 +41,8 @@ class CleanerPanel(QWidget):
         self.odd_meter_cleanup.toggled.connect(self.refresh_compatibility)
         content.addWidget(self.odd_meter_cleanup)
         row=QHBoxLayout();content.addLayout(row)
-        self.scan_button=QPushButton('Choose song folder…');self.scan_button.clicked.connect(self.browse);row.addWidget(self.scan_button)
-        self.source_label=QLabel('Choose a collection folder; all subfolders are scanned.' if four_fret else 'Or drop a folder anywhere in this workspace');self.source_label.setObjectName('muted');self.source_label.setWordWrap(True);row.addWidget(self.source_label,1)
+        self.scan_button=QPushButton('Choose song collection / parent folder…');self.scan_button.clicked.connect(self.browse);row.addWidget(self.scan_button)
+        self.source_label=QLabel('Select the top-level collection folder; all nested song subfolders are searched.' if four_fret else 'Drop a parent collection folder here; nested subfolders are scanned recursively.');self.source_label.setObjectName('muted');self.source_label.setWordWrap(True);row.addWidget(self.source_label,1)
         self.cancel_button=QPushButton('Cancel');self.cancel_button.clicked.connect(owner.cancel);row.addWidget(self.cancel_button)
         row=QHBoxLayout();content.addLayout(row)
         self.search=QLineEdit();self.search.setPlaceholderText('Find a song or artist…')
@@ -193,7 +193,16 @@ class CleanerPanel(QWidget):
         self.owner.run_job('Scanning charts and preparing cleanup review…',lambda cancel:scan_charts(self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=self.scan_metrics),self.scanned,True)
     def scanned(self,rows):
         self.rows=rows;self.render();self.steps.set_step(1)
-        self.status.setText(f'{len(rows)} song folders found; {sum(not r["errors"] for r in rows)} ready for review. Scan: {self.scan_metrics.get("discovery_seconds",0):g}s discovery + {self.scan_metrics.get("inspection_seconds",0):g}s inspection. Select each row to inspect changes.')
+        if not rows:
+            self.status.setText('No .chart or .mid files found under this folder, including its subfolders. '
+                                f'Searched {self.scan_metrics.get("directories_visited",0)} directories to depth '
+                                f'{self.scan_metrics.get("max_depth",0)}. Check that the collection contains unpacked notes.chart/notes.mid files; .sng/ZIP archives are not scanned as song folders.')
+        else:
+            self.status.setText(f'{len(rows)} song folders found recursively across {self.scan_metrics.get("directories_visited",0)} directories '
+                                f'(deepest: {self.scan_metrics.get("max_depth",0)} levels); '
+                                f'{sum(not r["errors"] for r in rows)} ready. '
+                                f'Scan: {self.scan_metrics.get("discovery_seconds",0):g}s discovery + '
+                                f'{self.scan_metrics.get("inspection_seconds",0):g}s inspection. Select a song to review.')
     def render(self,preserve_selection=False):
         previous={self.rows[i]['path']:self.table.item(i,0).checkState() for i in range(min(len(self.rows),self.table.rowCount())) if self.table.item(i,0)} if preserve_selection else {}
         self.table.blockSignals(True)
