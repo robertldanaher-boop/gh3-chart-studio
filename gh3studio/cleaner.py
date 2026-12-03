@@ -23,7 +23,7 @@ def fingerprint(path):
     return h.hexdigest()
 
 
-def rewrite_meters_as_quarters(song):
+def rewrite_meters_as_quarters(song, *, neutralize_odd_meters=False):
     """Rewrite time signatures TheGHOST would misread into exact x/4 equivalents.
 
     TheGHOST reads every chart signature as x/4, so 6/8 would become 6/4 bars, twice
@@ -43,6 +43,13 @@ def rewrite_meters_as_quarters(song):
             rewritten.append((tick,int(quarters),4))
             changes.append({'action':'rewrite time signature','field':'Time signature','tick':tick,'from':f'{numerator}/{denominator}',
                             'to':f'{int(quarters)}/4','reason':'same bar length; TheGHOST reads every signature as x/4. Notes and tempo unchanged.'})
+        elif neutralize_odd_meters and numerator>=1:
+            # There is no exact n/4 equivalent for odd compound meters. Retain
+            # tick positions and BPM; change only the visual bar grouping.
+            rewritten.append((tick,4,4))
+            changes.append({'action':'neutralize unsupported meter to 4/4','field':'Time signature','tick':tick,
+                            'from':f'{numerator}/{denominator}','to':'4/4',
+                            'reason':'Explicitly approved compatibility compromise: TheGHOST reads chart signatures as /4. Note/phrase ticks and tempo are unchanged; bar lines and meter-based gameplay may change. Verify in-game.'})
         else:
             unresolved.append(bar);rewritten.append((tick,numerator,denominator))
     if changes and not unresolved:song.signatures=rewritten
@@ -67,11 +74,14 @@ def planned_song_info_changes(row,metadata):
     return [] if reuse else changes
 
 
-def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True):
+def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False):
     path=Path(path).resolve()
     row={'path':str(path),'errors':[],'warnings':[],'changes':[],'metadata':{k:v for k,v in (metadata or {}).items() if k in FIELDS},'audio':str(audio) if audio else '','song':None,'hashes':{}}
     try:
-        song=load(path,learning_only=True,cleanup=True)
+        song=load(path,learning_only=True,cleanup=True,strip_guitar_sysex=strip_guitar_sysex)
+        for warning in song.warnings:
+            if warning.startswith('Reviewed SysEx cleanup:'):
+                row['changes'].append({'action':'remove unsupported guitar MIDI SysEx','reason':warning})
         chosen=Path(audio).resolve() if audio else None
         stems=[]
         if chosen is None:
@@ -114,8 +124,10 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                     row['hashes'][str(track)]=fingerprint(track)
                 except Exception as exc:row['errors'].append(f'Audio ({Path(track).name}): '+str(exc))
         if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
-        meter_changes,unresolved=rewrite_meters_as_quarters(song)
+        meter_changes,unresolved=rewrite_meters_as_quarters(song,neutralize_odd_meters=neutralize_odd_meters)
         row['changes']+=meter_changes
+        if any(c['action']=='neutralize unsupported meter to 4/4' for c in meter_changes):
+            row['warnings'].append('Reviewed odd-meter compatibility: note/phrase ticks and tempo are preserved, but bar grouping and meter-dependent gameplay may differ. Verify timing, HOPOs and phrases in TheGHOST and Dolphin.')
         if unresolved:raise ChartError('Time signature '+', '.join(unresolved)+' has no exact x/4 equivalent; TheGHOST reads every signature as x/4. '
                                        'Correct the meter in an editor (tempo and notes will not be guessed)')
         from .synchronization import timing_values,normalize,inspect_anchors
