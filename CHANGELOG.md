@@ -1,3 +1,7 @@
+# 0.18.8 — Install-time tests pass on PCs that block PowerShell scripts
+
+Bob's install of 0.18.7 stopped at the test check: 399 passed, 1 skipped, 1 failed. test_powershell_installer_entry_points_parse ran PowerShell without -ExecutionPolicy Bypass, and his PC's execution policy blocks scripts ("running scripts is disabled on this system"). GitHub's Windows runner allows scripts, so CI passed. The installer, uninstaller shortcut, .exe installer and the other PowerShell test already pass Bypass; the test now does too. No app behavior changed.
+
 # 0.18.7 — Blank audio tags no longer block a song; all song info edits in one list
 
 Bob's Facelift Pack batch: Zakk Wylde Guitar Battle failed with "Audio write Ogg metadata failed … Error : bad string." Its song.ogg (an FL Studio export) has Title, Artist, Genre, Comment and Contact tags that exist but are empty. Export filled Title/Artist/Genre from song.ini but copied the empty Comment into the new song.ogg, and the audio library refuses to write an empty tag.

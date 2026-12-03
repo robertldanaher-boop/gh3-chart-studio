@@ -1,12 +1,23 @@
-# GH3 Chart Studio — 0.18.7 handoff
+# GH3 Chart Studio — 0.18.8 handoff
 
-Prepared December 3, 2026 (0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
+Prepared December 3, 2026 (0.18.8/0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
 Claude). Give the next assistant this file and GH3_Chart_Studio_v0_18_6.zip, or
 point it at the GitHub repo below. The ZIP's repository.bundle holds the full
 history: `git clone repository.bundle studio`, then `git checkout main`.
 Release commit is RELEASE_COMMIT.txt in the ZIP.
 
-## Current 0.18.7 update (Claude) — blank audio tags; song info changes list
+## Current 0.18.8 update (Claude) — test fix for blocked PowerShell scripts
+
+Bob installed 0.18.7 (ZIP, Python 3.11.9, Windows): 399 passed, 1 skipped
+(symlinks), 1 failed -- test_powershell_installer_entry_points_parse: "running
+scripts is disabled on this system". His execution policy blocks .ps1 files; the
+test lacked -ExecutionPolicy Bypass (every real entry point and the other
+PowerShell test already pass it). Added it. Remember: GitHub's runner allows
+scripts, so CI cannot catch this class of failure; any new PowerShell call in tests
+or tools must pass -ExecutionPolicy Bypass. All 0.18.7 tests, including the 7 in
+test_song_info.py, passed on Bob's PC.
+
+## Previous 0.18.7 update (Claude) — blank audio tags; song info changes list
 
 Base: GitHub main 175e6b0 (0.18.6), which matches the cleaner.py/song_export.py
 line numbers in Bob's Dec 2 cleanup.log. Bob's Facelift Pack 1 (35 songs): first

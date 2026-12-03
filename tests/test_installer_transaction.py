@@ -75,6 +75,8 @@ foreach ($file in @('install.ps1', 'transaction.ps1')) {
     if ($errors) { $errors | Out-String | Write-Output; exit 1 }
 }
 ''', encoding='utf-8')
-    run = subprocess.run([SHELL, '-NoProfile', '-NonInteractive', '-File', str(script),
+    # Same flags as the installer and the transaction test: PCs whose execution policy
+    # blocks scripts (Restricted, the Windows default) would otherwise fail here only.
+    run = subprocess.run([SHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(script),
                           str(root / 'installer')], capture_output=True, text=True, timeout=30)
     assert run.returncode == 0, run.stdout + run.stderr
