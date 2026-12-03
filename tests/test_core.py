@@ -103,7 +103,11 @@ def test_unpaired(tmp_path):
     mid=mido.MidiFile(); tr=mido.MidiTrack(); mid.tracks.append(tr)
     tr.extend([mido.MetaMessage('track_name',name='PART GUITAR'),mido.Message('note_on',note=96,velocity=100)])
     mid.save(tmp_path/'bad.mid')
-    with pytest.raises(ChartError,match='Unterminated'): read_midi(tmp_path/'bad.mid')
+    # 0.18.6: a note with no note-off is ended at the track end with a warning (as Clone Hero/
+    # Moonscraper read it) instead of blocking the song. Here the track ends on the same tick,
+    # so no playable span remains.
+    song=read_midi(tmp_path/'bad.mid')
+    assert any('no note-off' in w for w in song.warnings) and not any(song.tracks.values())
 def test_modern_sp(tmp_path):
     mid=mido.MidiFile(); tr=mido.MidiTrack(); mid.tracks.append(tr)
     tr.extend([mido.MetaMessage('track_name',name='PART GUITAR'),mido.Message('note_on',note=116,velocity=100),mido.Message('note_on',note=96,velocity=100),mido.Message('note_on',note=96,velocity=0,time=192),mido.Message('note_off',note=116,time=192)])
