@@ -1,37 +1,10 @@
 # GH3 Chart Studio — 0.18.11 handoff
 
-## Proposed, unreleased Dec. 3 Facelift Pack cleanup fix
+## Unreleased compatibility patch: eight skipped Facelift Pack charts
 
-Latest user `cleanup.log`: 27/27 selected exports succeeded, but 8 more of the 35 were skipped. Four MIDI source charts contain unsupported guitar SysEx; four .chart files contain odd meters such as 7/8, 3/8 and 15/16. This branch adds two default-off options in Clean songs/Prepare songs. An opted-in guitar SysEx removal retains playable notes and timing but may lose gameplay modifiers. An opted-in odd-meter normalization maps unsupported meters to 4/4, retains note/phrase tick positions and tempo, but changes bar lines and potentially meter-based HOPO/phrase behavior. Both are explicit compromises, not verified equivalents. Each records a cleanup change and warnings; originals remain untouched. Focused regression tests are added. Do not mark these eight songs game-compatible until real TheGHOST/Dolphin play-testing, especially rhythm, HOPOs and Star Power, is successful.
+Latest cleanup.log (December 3): 27 of 27 selected exports succeeded; eight other charts were deliberately skipped. Four have MIDI guitar SysEx (Stick Stickly, Aesthetics of Hate, Fat Kid, Frankenstein); four have signatures such as 7/8, 3/8, 15/16 without exact x/4 representations (Selkies, Dyers Eve, Trapped Under Ice, Ted Nugent Guitar Battle). Earlier malformed MIDI, global event and Ogg defects no longer appear in the final run.
 
-
-## Pending compatibility fix review — Dec 3 cleanup log
-
-The user's latest run exported 27 selected songs with zero failures and skipped eight blocked songs (not processed). Four blocked MIDI songs carry guitar SysEx messages: Stick Stickly, Aesthetics of Hate, Fat Kid, Frankenstein. Four blocked .chart songs have meters with no exact integer-quarter equivalent: Selkies, Dyers Eve, Trapped Under Ice, Ted Nugent Guitar Battle.
-
-On branch `fix/reviewed-sysex-odd-meter-cleanup`, Clean only and Four-fret Medium show two new **default-off** options: reviewed MIDI SysEx removal and odd-meter conversion to 4/4. The SysEx option reads guitar notes with the same timing while dropping unsupported SysEx messages (may lose HOPO/tap/force semantics). The odd-meter option keeps note and tempo ticks but changes meter/bar grouping to 4/4, which may alter bar-relative features: it is NOT lossless. These edits are reviewed in the scan and recorded in the export validation report. Original files remain untouched. Dedicated regression tests were added. The actual user's source assets and TheGHOST/Dolphin validation were not available here, so these behaviors require real input and game acceptance. Never silently apply these options or claim full fidelity.
-
-
-## Unreleased proposed cleanup improvements — December 3, 2026
-
-The attached `cleanup.log` finishes with 27 exported, 0 failed, and 8 skipped, not 35 exported. Four skips contain unsupported guitar-track MIDI SysEx (Attack Attack!, Machine Head, Nothing More, Frankenstein); four have meters without an exact x/4 equivalent (Selkies, Dyers Eve, Trapped Under Ice, Ted Nugent Guitar Battle).
-
-On branch `fix/reviewed-sysex-odd-meter-cleanup`, two **disabled-by-default review checkboxes** allow opting into special cleanup *for the output copies only*. "Allow reviewed MIDI SysEx removal" discards MIDI guitar SysEx while retaining note timestamps, but special tap/HOPO mechanics encoded there can be lost. "Allow reviewed odd-meter conversion to 4/4" changes incompatible signatures (7/8, 3/8, 15/16 and similar) to 4/4 without changing notes, phrases, tempo positions or durations; musical meter/bar grouping and meter-dependent gameplay can change. The scan details must show the change and the user must approve before export.
-
-New regression tests cover default refusal, approved transformations and tick/tempo invariants. These tests and the eight actual source charts still require Windows CI and TheGHOST/Dolphin acceptance. Do not call these repairs lossless, confirmed, or released. Preserve existing 0.18.11 installer and all source charts.
-
-
-## Unreleased proposed fix: Facelift Pack 1's eight skipped songs
-
-Source evidence: user's cleanup.log on Dec 3, 2026; last batch exported 27 of 27 selected, with eight more songs deliberately skipped. Four skipped .mid files contain unsupported guitar SysEx; four .chart files contain 7/8, 3/8 or 15/16 meter signatures. Earlier 0.18.9 changes successfully addressed invalid MIDI data bytes, malformed chart events, and most Ogg metadata/frame issues. Successful file export does not yet certify TheGHOST or Dolphin gameplay.
-
-Branch `fix/reviewed-sysex-odd-meter-cleanup` adds two **default OFF** controls to existing Clean songs/Prepare songs workspace:
-- Allow reviewed MIDI SysEx removal: discard unsupported messages from guitar MIDI input while preserving note positions, tempo, and phrase positions; warn that forced HOPO/tapping gameplay intent may be lost.
-- Allow reviewed odd-meter conversion to 4/4: preserve note/phrase tick positions and BPM, while intentionally changing bar grouping. This is NOT equivalent to accurate 7/8 or 15/16 representation; measure-dependent HOPO/Star Power and TheGHOST behavior may differ. Review source and output before bulk use.
-Every adjustment is listed among planned cleanup changes and included in the generated validation report. Original files remain untouched.
-
-New focused regression tests in `tests/test_pack_tolerance.py` verify the opt-in boundaries and note/tempo preservation. Windows CI and real 8-song/Dolphin acceptance remain outstanding. Do NOT automatically enable either setting in future updates. Confirm the effect of lost SysEx mechanics and altered bar groupings before using the exported songs in a final ISO.
-
+This branch, `fix/reviewed-sysex-odd-meter-cleanup`, proposes **two disabled-by-default opt-in cleanup controls** in the existing Clean songs and Prepare songs workspaces: drop guitar-track MIDI SysEx (may lose unsupported tap/HOPO mechanics) and change otherwise incompatible time signatures to 4/4 (keeps original notes, phrase ticks, BPM and tempo positions, but deliberately alters measure grouping and potentially HOPO/phrase behavior). Scans record each transformation and its warning; source files are never changed. Both require explicit review and approval before export. Regression tests are included, but actual eight source files and Windows CI / TheGHOST / Dolphin acceptance remain pending. Do not call this lossless, released or game-verified yet.
 
 Prepared December 3, 2026 (0.18.11/0.18.10/0.18.9/0.18.8/0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
 Claude). Give the next assistant this file and GH3_Chart_Studio_v0_18_6.zip, or
