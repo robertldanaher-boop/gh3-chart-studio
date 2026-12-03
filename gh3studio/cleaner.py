@@ -16,11 +16,26 @@ from .validation import validate
 from .model import ChartError
 
 
-def fingerprint(path):
+def fingerprint(path, cache=None):
+    """Cache unchanged review-session source hashes; export always rehashes."""
+    path=Path(path)
+    key=str(path.resolve())
+    signature=None
+    if cache is not None:
+        st=path.stat()
+        signature=(st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+        entry=cache.get(key)
+        if entry and entry[0]==signature:return entry[1]
     h=hashlib.sha256()
-    with Path(path).open('rb') as stream:
+    with path.open('rb') as stream:
         for block in iter(lambda:stream.read(1024*1024),b''):h.update(block)
-    return h.hexdigest()
+    result=h.hexdigest()
+    if cache is not None:
+        st=path.stat()
+        current=(st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+        if current==signature:cache[key]=(signature,result)
+        else:cache.pop(key,None)
+    return result
 
 
 def rewrite_meters_as_quarters(song, *, neutralize_odd_meters=False):
@@ -74,7 +89,7 @@ def planned_song_info_changes(row,metadata):
     return [] if reuse else changes
 
 
-def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False):
+def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None):
     path=Path(path).resolve()
     row={'path':str(path),'errors':[],'warnings':[],'changes':[],'metadata':{k:v for k,v in (metadata or {}).items() if k in FIELDS},'audio':str(audio) if audio else '','song':None,'hashes':{}}
     try:
@@ -121,7 +136,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                         if Path(track)==Path(chosen):
                             row['audio_format']=f.format+'/'+f.subtype
                             if not stems:row['audio_tags']=f.copy_metadata()
-                    row['hashes'][str(track)]=fingerprint(track)
+                    row['hashes'][str(track)]=fingerprint(track,fingerprint_cache)
                 except Exception as exc:row['errors'].append(f'Audio ({Path(track).name}): '+str(exc))
         if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
         meter_changes,unresolved=rewrite_meters_as_quarters(song,neutralize_odd_meters=neutralize_odd_meters)
@@ -133,7 +148,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
         from .synchronization import timing_values,normalize,inspect_anchors
         offset,delay=timing_values(song)
         for p in (path,path.parent/'song.ini'):
-            if p.exists():row['hashes'][str(p)]=fingerprint(p)
+            if p.exists():row['hashes'][str(p)]=fingerprint(p,fingerprint_cache)
         row['sync_source']=copy.deepcopy(song)
         row['sync_values']={'offset_seconds':offset,'delay_ms':delay}
         review_current=bool(sync_review is not None and sync_review.get('source_hashes')==row['hashes'] and
@@ -201,7 +216,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
     return row
 
 
-def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None):
+def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None):
     root=Path(root).resolve()
     if not root.is_dir():raise ChartError('Choose a song folder or parent directory')
     groups={}
@@ -221,7 +236,7 @@ def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,
         if len(choices)!=1:
             rows.append({'path':str(folder),'errors':['Multiple chart candidates; select a chart file for this row'],'warnings':[],'changes':[],'metadata':{},'audio':'','song':None,'hashes':{}})
             continue
-        row=inspect_chart(choices[0],**(inspect_options or {}))
+        row=inspect_chart(choices[0],fingerprint_cache=fingerprint_cache,**(inspect_options or {}))
         if len(paths)>1:row['warnings'].append('Selected '+choices[0].name+'; other chart/MIDI alternatives in this folder were not exported.')
         rows.append(row)
     return rows

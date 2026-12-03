@@ -1,3 +1,17 @@
+# GH3 Chart Studio — v0.18.16 scan-speed handoff (December 3, 2026)
+
+Active branch: `fix/reviewed-sysex-odd-meter-cleanup`, PR #2, at https://github.com/robertldanaher-boop/gh3-chart-studio. v0.18.16 is a review build pending Windows CI; stable published release remains v0.18.11. Every code change must bump runtime/package/README/CHANGELOG/HANDOFF; installer filename follows the runtime version.
+
+## Current implementation
+
+- `cleaner.fingerprint(path, cache=None)` supports a review-session cache by file identity, size, mtime_ns and ctime_ns. Only reuse cached SHA-256 when all signatures match. `CleanerPanel` shares one cache across the source scan, affected-only compatibility refreshes and individual-song rechecks. New full scan resets cache.
+- **Do not weaken safety:** `export_cleaned` uses uncached `fingerprint` to verify the source byte hashes against the original scan, rejecting any changed audio/chart/INI.
+- Regression `tests/test_cleaner.py::test_review_cache_reuses_audio_hash_but_export_rehashes` checks reuse, invalidation and export rejection. Check CI on the branch, then test scan speeds with actual Facelift Pack files. Benchmarks are not yet established.
+- Future performance proposals: audio is opened separately in `fill_from_audio`, validation and `sf.info` (merge these carefully); `scan_charts` recursively visits all files; compatibility options still reparse affected charts (but no longer rescan all songs). Avoid unsafe shortcuts such as skipping audio validity or source change checks.
+- Keep default-off SysEx and odd-meter conversion options, 4-fret Medium only, separate test exports, no modification of originals. All 8 problematic Facelift Pack tracks still require TheGHOST and Dolphin acceptance.
+
+---
+
 # GH3 Chart Studio — v0.18.15 handoff: remove redundant full rescans (Dec 3, 2026)
 
 **Active source**: https://github.com/robertldanaher-boop/gh3-chart-studio on `fix/reviewed-sysex-odd-meter-cleanup` (draft PR #2). Stable release remains v0.18.11; v0.18.15 is a review build. Every subsequent code change must increment the version across `gh3studio/__init__.py`, `pyproject.toml`, README, CHANGELOG, and this handoff. Windows Actions and Inno Setup derive EXE filename from runtime version.

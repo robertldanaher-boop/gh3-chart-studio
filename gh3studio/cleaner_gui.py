@@ -11,7 +11,7 @@ from .appearance import primary
 
 class CleanerPanel(QWidget):
     def __init__(self,owner,four_fret=False):
-        super().__init__();self.four_fret=four_fret;self.owner=owner;self.rows=[];self.root=None;self.last_output=None;self.song_info_rows=[]
+        super().__init__();self.four_fret=four_fret;self.owner=owner;self.rows=[];self.root=None;self.last_output=None;self.song_info_rows=[];self.fingerprint_cache={}
         from .workspace import StepStrip,heading
         outer=QVBoxLayout(self);outer.setContentsMargins(18,14,18,14);outer.setSpacing(8)
         outer.addWidget(heading('Prepare your collection.' if four_fret else 'Clean existing difficulties.',
@@ -136,7 +136,7 @@ class CleanerPanel(QWidget):
                 metadata={k:v for k,v in row['metadata'].items() if k in FIELDS} or None
                 refreshed=inspect_chart(row['path'],audio=row.get('audio') or None,
                                         metadata=metadata,sync_review=row.get('sync_review'),
-                                        **options)
+                                        fingerprint_cache=self.fingerprint_cache,**options)
                 updated.append((index,refreshed))
             return updated
         def ready(updated):
@@ -188,9 +188,9 @@ class CleanerPanel(QWidget):
         self.search.blockSignals(True);self.search.clear();self.search.blockSignals(False)
         self.filter.blockSignals(True);self.filter.setCurrentIndex(0);self.filter.blockSignals(False)
         self.detail_tabs.setCurrentWidget(self.details)
-        self.root=Path(path).resolve();self.source_label.setText(self.root.name or str(self.root));self.source_label.setToolTip(str(self.root));self.steps.set_step(0);self.output_path.setText(str(self.root.parent/('GH3 Four Fret Output' if self.four_fret else 'GH3 Cleaned Output')));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
+        self.root=Path(path).resolve();self.fingerprint_cache={};self.source_label.setText(self.root.name or str(self.root));self.source_label.setToolTip(str(self.root));self.steps.set_step(0);self.output_path.setText(str(self.root.parent/('GH3 Four Fret Output' if self.four_fret else 'GH3 Cleaned Output')));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
         options=self.inspection_options()
-        self.owner.run_job('Scanning charts and preparing cleanup review…',lambda cancel:scan_charts(self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),inspect_options=options),self.scanned,True)
+        self.owner.run_job('Scanning charts and preparing cleanup review…',lambda cancel:scan_charts(self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),inspect_options=options,fingerprint_cache=self.fingerprint_cache),self.scanned,True)
     def scanned(self,rows):
         self.rows=rows;self.render();self.steps.set_step(1)
         self.status.setText(f'{len(rows)} song folders found; {sum(not r["errors"] for r in rows)} ready for review. Select each row to inspect changes. Cancelled scans may show partial results.')
@@ -268,7 +268,7 @@ class CleanerPanel(QWidget):
             self.rows[index]=value;self.render(preserve_selection=True);self.table.selectRow(index);self.show_details()
             self.status.setText('Edits retained in this review. '+('Chart still needs correction: '+ '; '.join(value['errors']) if value['errors'] else 'Ready for review and export.')+' Export writes these edits to a new folder; originals stay unchanged.')
         options=self.inspection_options()
-        self.owner.run_job('Rechecking selected song…',lambda cancel:inspect_chart(path,audio,metadata,sync_review=sync_review,**options),ready)
+        self.owner.run_job('Rechecking selected song…',lambda cancel:inspect_chart(path,audio,metadata,sync_review=sync_review,fingerprint_cache=self.fingerprint_cache,**options),ready)
     def review_sync(self):
         index=self.selected()
         if index is None or self.owner.busy():return

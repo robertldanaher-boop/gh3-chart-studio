@@ -1,3 +1,10 @@
+# 0.18.16 — Avoid repeated large audio hashes during scan review
+
+- Review-session SHA-256 cache reuses verified digests for unchanged chart, song.ini and audio files after toggling compatibility options or rechecking a song. File identity, size, modification time and change time must match for reuse.
+- Export retains the strict uncached SHA-256 comparison and rejects any source changed since the scan. A new full scan clears the cache. First scan still reads each audio file once for hashing.
+- Added automated regression test for cached audio, invalidation, and export rejecting modified audio. Windows CI and real pack timing still need confirmation.
+- Further opportunities identified but intentionally not yet changed: duplicate opening of audio for tags/validation/samplerate; recursive walking of all files; per-option re-parsing of affected charts.
+
 # 0.18.15 — Targeted review instead of redundant full rescans
 
 - Toggling reviewed MIDI SysEx removal or reviewed odd-meter conversion now re-inspects **only affected song rows**, not the entire recursive source collection. The existing queue, normal export destination, filter and checked ready songs are preserved, and newly unblocked songs are checked for review.

@@ -41,6 +41,30 @@ def test_recursive_export_all_difficulties_without_inventing_medium(tmp_path):
     assert before=={str(p):fingerprint(p) for p in source.rglob('*') if p.is_file()}
 
 
+def test_review_cache_reuses_audio_hash_but_export_rehashes(tmp_path, monkeypatch):
+    path=fixture(tmp_path/'song')
+    import gh3studio.cleaner as cleaner
+    original=Path.open
+    reads=[]
+    def counted(self,*args,**kwargs):
+        if self==path.parent/'song.wav' and args and args[0]=='rb':
+            reads.append(str(self))
+        return original(self,*args,**kwargs)
+    monkeypatch.setattr(Path,'open',counted)
+    cache={}
+    old=cleaner.inspect_chart(path,fingerprint_cache=cache)
+    assert not old['errors'] and len(reads)==1
+    again=cleaner.inspect_chart(path,fingerprint_cache=cache)
+    assert not again['errors'] and len(reads)==1
+    audio=path.parent/'song.wav'
+    with original(audio,'ab') as stream:stream.write(b'changed')
+    current=cleaner.inspect_chart(path,fingerprint_cache=cache)
+    assert len(reads)==2
+    assert current['hashes'][str(audio)] != old['hashes'][str(audio)]
+    result=cleaner.export_cleaned([old],tmp_path/'out',path.parent)
+    assert result[0]['status']=='failed' and 'changed' in result[0]['error']
+
+
 def test_missing_metadata_and_audio_block_until_corrected(tmp_path):
     path=fixture(tmp_path/'source',{'Name':'unknown','Artist':'unknown'})
     (path.parent/'song.wav').rename(path.parent/'preview.wav')
