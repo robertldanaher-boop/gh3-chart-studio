@@ -1,3 +1,20 @@
+# GH3 Chart Studio — v0.18.13 handoff (December 3, 2026)
+
+## Current state / next assistant instructions
+
+Repository: https://github.com/robertldanaher-boop/gh3-chart-studio
+Branch: `fix/reviewed-sysex-odd-meter-cleanup`; PR #2. **Unmerged review build**, not a published release. Published stable release remains 0.18.11. Every fix/change MUST bump `gh3studio/__init__.py` and `pyproject.toml`, README, CHANGELOG and HANDOFF; installer version automatically follows from GitHub Actions workflow.
+
+## New in 0.18.13
+
+- Clean only and Prepare songs have `Export reviewed fixes for testing`. After checking the two explicit compatibility opt-ins and completing the scan, user checks the affected songs and approves reviewed changes. Button exports **only rows whose planned changes include** `remove unsupported guitar MIDI SysEx` or `neutralize unsupported meter to 4/4`, to `<source parent>/GH3 Compatibility Test v0.18.13`.
+- Normal Save to remains unchanged; test exports are isolated from the main 27-song collection. Export uses standard `export_cleaned` and preserves source immutability, fingerprints, logs, output charts and diagnostics. Repeated exports update recognized song folders within the same test directory; do not place test destination inside source tree.
+- If no eligible checked/approved songs, explain and do not export. The opt-ins stay OFF by default to avoid silent, musically lossy changes. Only after a user reviews should the four MIDI SysEx and four odd-meter tracks become eligible.
+- **Must verify:** fresh Windows CI for the new commit, UI behavior/selection after toggling opt-ins (rescanning may reset approval/selection), TheGHOST imports, Dolphin gameplay with all eight real tracks. This assistant did not possess the source media files for gameplay verification. Prior reported 35-song scan still showed 27 ready / 8 blocked when options were off. Treat this as test build, not fully resolved compatibility.
+- DO NOT merge until manual acceptance and CI. If test button has UX issues, fix on new patch version, update the handoff again.
+
+---
+
 # GH3 Chart Studio — v0.18.12 review-branch handoff (December 3, 2026)
 
 **Purpose for the next coding assistant/tool:** Continue development and verify the latest work at https://github.com/robertldanaher-boop/gh3-chart-studio on branch `fix/reviewed-sysex-odd-meter-cleanup`, PR #2: https://github.com/robertldanaher-boop/gh3-chart-studio/pull/2. This is the authoritative working source; previous handoff history follows below. **Current release remains v0.18.11 until this PR is accepted and a new release is published.** This branch is intentionally versioned v0.18.12 so GitHub Actions outputs an unmistakably new installer.

@@ -91,6 +91,10 @@ class CleanerPanel(QWidget):
         self.skip_button=QPushButton('Skip blocked songs and export the rest');self.skip_button.clicked.connect(self.skip_blocked_and_export)
         self.skip_button.setToolTip('Blocked songs are not exported; each one and its reason is listed in Results and cleanup.log.')
         self.skip_button.hide();row.addWidget(self.skip_button)
+        self.test_export_button=QPushButton('Export reviewed fixes for testing')
+        self.test_export_button.setToolTip('Export only checked songs with reviewed MIDI SysEx or odd-meter fixes into a separate compatibility-test folder. Normal exports are untouched.')
+        self.test_export_button.clicked.connect(self.export_reviewed_tests)
+        row.addWidget(self.test_export_button)
         self.export_button=QPushButton('Start cleaning');primary(self.export_button);self.export_button.clicked.connect(self.browse_export);row.addWidget(self.export_button,1)
         self.table.itemChanged.connect(self.selection_changed);self.selection_changed()
     def inspection_options(self):
@@ -300,9 +304,28 @@ class CleanerPanel(QWidget):
         self.skip_button.hide()
         if self.owner.busy() or not self.output_path.text().strip():return
         self.export_to(Path(self.output_path.text().strip()),skip_blocked=True)
-    def export_to(self,path,skip_blocked=False):
+    def export_reviewed_tests(self):
+        """Stage only explicitly reviewed compatibility repairs outside normal output."""
+        if self.owner.busy() or not self.rows:return
+        if not self.approve.isChecked():
+            self.status.setText('Review the changes and check the approval box before test export.');return
+        if not self.root:return
+        actions={'remove unsupported guitar MIDI SysEx','neutralize unsupported meter to 4/4'}
+        candidates=[row for i,row in enumerate(self.rows)
+                    if self.table.item(i,0) is not None
+                    and self.table.item(i,0).checkState()==Qt.Checked
+                    and any(change.get('action') in actions for change in row.get('changes',[]))]
+        if not candidates:
+            self.status.setText('No checked songs have reviewed SysEx or odd-meter fixes. Enable the options above, rescan, and select the affected songs.');return
+        blocked=[row for row in candidates if row['errors'] or row['song'] is None]
+        if blocked:
+            self.show_blocked(blocked,len(candidates)-len(blocked));return
+        destination=self.root.parent/'GH3 Compatibility Test v0.18.13'
+        self.export_to(destination,selected_rows=candidates)
+
+    def export_to(self,path,skip_blocked=False,selected_rows=None):
         if self.owner.busy() or not self.approve.isChecked():return
-        selected=[row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked]
+        selected=list(selected_rows) if selected_rows is not None else [row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked]
         skipped=[row for row in selected if row['errors'] or row['song'] is None] if skip_blocked else []
         selected=[row for row in selected if row not in skipped]
         if not selected:self.status.setText('Check at least one song.');return
@@ -326,7 +349,7 @@ class CleanerPanel(QWidget):
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button):widget.setEnabled(not busy)
         self.export_button.setEnabled(not busy and bool(self.rows))
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)

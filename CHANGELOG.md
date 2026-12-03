@@ -1,3 +1,9 @@
+# 0.18.13 — Separate compatibility-test exports (review branch)
+
+- Added **Export reviewed fixes for testing** to Clean only and Prepare songs. It exports only checked, ready songs with explicitly reviewed guitar MIDI SysEx removal or odd-meter 4/4 changes to a separate sibling folder, `GH3 Compatibility Test v0.18.13`; normal export destination and other selected songs are not affected.
+- The test export still requires review approval and retains normal source immutability, scan fingerprint checks, logs, and validation reports. Both conversion options remain OFF by default. No claim of game compatibility until the output is imported in TheGHOST and run in Dolphin.
+- Bumped runtime, package, documentation and handoff to 0.18.13; Windows Actions derives installer name from runtime version.
+
 # 0.18.12 — GH3 compatibility review build (not yet released)
 
 - Adds opt-in, review-required cleanup for unsupported guitar-track MIDI SysEx and odd time signatures (converted to 4/4 only in the output). Source files, note/phrase ticks, and BPM are preserved; altered meter grouping and discarded gameplay SysEx may affect playing behavior.
