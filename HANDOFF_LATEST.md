@@ -1,3 +1,30 @@
+# GH3 Chart Studio — v0.18.12 review-branch handoff (December 3, 2026)
+
+**Purpose for the next coding assistant/tool:** Continue development and verify the latest work at https://github.com/robertldanaher-boop/gh3-chart-studio on branch `fix/reviewed-sysex-odd-meter-cleanup`, PR #2: https://github.com/robertldanaher-boop/gh3-chart-studio/pull/2. This is the authoritative working source; previous handoff history follows below. **Current release remains v0.18.11 until this PR is accepted and a new release is published.** This branch is intentionally versioned v0.18.12 so GitHub Actions outputs an unmistakably new installer.
+
+## User requirements (do not lose)
+
+- **Every new code fix must bump the version** using semantic versioning. Update `gh3studio/__init__.py` and `pyproject.toml` together, plus README, CHANGELOG, and this handoff. Installer version/filename is automatically derived from `__version__` by `.github/workflows/windows.yml` and Inno Setup. Never distribute a new build under an old version number.
+- Maintain a clear, comprehensive handoff for the next tool. Describe changes, blockers, tests, branch/PR, and next steps each time.
+- Focus is cleaning authored charts for **Guitar Hero III Wii using TheGHOST**; outputs are `notes.chart`, `song.ini`, `song.ogg` and diagnostics, never generated `notes.mid`. MIDI input must remain supported. Originals are never modified.
+- Preserve tempo, note ticks, sustains and chords; Medium is exactly four buttons (Green/Red/Yellow/Blue; no Orange). Handle recursive bulk folders, clear warnings, readable logs and nontechnical UI. Additional future tooling includes accurate tab-to-chart, audio/strum-only charting, but do not let feature growth obscure clean/export.
+
+## Implementation already present in PR #2
+
+1. Two default-OFF opt-in checkboxes for guitar-track MIDI SysEx removal and non-quarter odd-meter to 4/4 in Clean/Prepare. User must review; do not silently perform lossful transformations. Source note/phrase ticks and BPM remain unchanged, but HOPO/tap intentions and bar grouping may change.
+2. Audit exact exported `notes.chart` before audio work: standard guitar difficulties only, Medium with no Orange, allowed flip markers, canonical section/end events, valid meter representation, and conservative >3500 gems-per-difficulty blocker (>3000 warning).
+3. Normalize legacy sections, remove unsupported events and Clone Hero-only INI options from exported copies; delete stale notes.mid on output replacement while keeping MIDI import.
+4. Automated regression tests and `validation.json` audit fields including `runtime_verified=false` until real gameplay acceptance.
+
+## Evidence and release gates
+
+- Last user-provided cleanup log: **27 exported, 0 failed, 8 skipped**. Four MIDI SysEx: Stick Stickly, Aesthetics of Hate, Fat Kid, Frankenstein; four odd meters: Selkies, Dyers Eve, Trapped Under Ice, Ted Nugent Guitar Battle.
+- Prior Windows workflow run #57 (commit d2a51fda...) passed, **before this v0.18.12 metadata bump**: https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47174798725. Check the new branch commit's CI; do not copy the earlier CI status to the new commit.
+- Next: check v0.18.12 Windows tests and resulting installer artifact; test the eight source tracks with reviewed options, import into TheGHOST, play-test ISO in Dolphin, document results; address failures, bump version again if code changes. Only then merge PR #2 to main, publish GitHub release tag `0.18.12` with a matching installer. `.github/workflows/windows.yml` attaches installer on release publication; tag must match `__version__`. Never claim gameplay acceptance on CI alone.
+- Existing published v0.18.11 installer is unchanged. Review-branch artifact can be found under GitHub Actions once v0.18.12 run succeeds. If it fails, diagnose logs before release. Do not overwrite the stable v0.18.11 release.
+
+---
+
 # GH3 Chart Studio — 0.18.11 handoff
 
 ## Additional GH3-only compatibility guard (unreleased; Windows CI pending)

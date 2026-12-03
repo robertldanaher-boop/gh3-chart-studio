@@ -1,3 +1,10 @@
+# 0.18.12 — GH3 compatibility review build (not yet released)
+
+- Adds opt-in, review-required cleanup for unsupported guitar-track MIDI SysEx and odd time signatures (converted to 4/4 only in the output). Source files, note/phrase ticks, and BPM are preserved; altered meter grouping and discarded gameplay SysEx may affect playing behavior.
+- Adds strict outgoing GH3 chart audit: allowed difficulty markers and HOPO flips, Medium without Orange, supported section/end events, meter checks and conservative gem-count limits. Strips unsupported chart/INI metadata; exports notes.chart rather than notes.mid and removes stale MIDI on replacement.
+- Regression tests added; Windows CI previously passed on the earlier review-branch commit. v0.18.12 requires its own fresh Windows CI pass plus TheGHOST import and Dolphin gameplay testing before releasing.
+- Version synchronized across package, runtime, installer workflow, README, changelog, and handoff. This is a review-branch build; do not treat it as a published or gameplay-certified release.
+
 # 0.18.11 — Exports no longer include notes.mid
 
 GH3 itself reads neither .chart nor .mid: TheGHOST converts whichever one it is given. Its MIDI importer drops sustains shorter than 160 ticks, so notes.chart was always the recommended file and notes.mid was a redundant second copy.
