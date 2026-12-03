@@ -119,8 +119,12 @@ def _export_soundfile(source_path,destination,metadata=None, *, reconcile_metada
         expected_tags=original_tags if reuse else desired_tags
         if any(exported_tags.get(k)!=v for k,v in expected_tags.items() if k!='software'):
             raise ChartError('Ogg metadata read-back mismatch')
+        # Count what really decodes. SoundFile.blocks() sizes its blocks from the stated
+        # length and pads past the end, so it cannot see a file shorter than its header.
         decoded=0
-        for block in output.blocks(blocksize=65536,dtype='float32',always_2d=True):
+        while True:
+            block=output.read(65536,dtype='float32',always_2d=True)
+            if not len(block):break
             if not np.isfinite(block).all():raise ChartError('Exported Ogg contains nonfinite samples')
             decoded+=len(block)
         if decoded!=expected[0]:

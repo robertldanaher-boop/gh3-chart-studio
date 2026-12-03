@@ -7,6 +7,7 @@
 - 'Ogg Vorbis audio read-back mismatch' (Slash): recording header length vs decoded.
 """
 from pathlib import Path
+import struct
 import mido
 import numpy as np
 import pytest
@@ -112,9 +113,9 @@ def test_seven_eight_still_blocks_with_a_clear_reason(tmp_path):
 
 
 # ---- Ogg stated length vs decoded length -----------------------------------
-# Linux libsndfile reproduces this with a real file (last-page granule past the
-# audio). Windows' bundled libsndfile decodes such a file to the full stated length,
-# so the tests state the header length directly: SoundFile.frames for the source.
+# test_real_ogg_with_overstated_length_exports builds a real file whose last-page
+# granule is past the audio. The other tests state the header length directly
+# (SoundFile.frames) so each branch is exercised exactly.
 def overstate_frames(monkeypatch, files, extra):
     original = sf.SoundFile.frames
     targets = {Path(f).resolve() for f in files}
@@ -124,6 +125,54 @@ def overstate_frames(monkeypatch, files, extra):
             return value + extra
         return value
     monkeypatch.setattr(sf.SoundFile, 'frames', property(frames))
+
+
+def decoded_frames(path):
+    """Frames that really decode. Not SoundFile.blocks(): it pads to the stated length."""
+    total = 0
+    with sf.SoundFile(path) as stream:
+        while len(block := stream.read(65536, always_2d=True)):
+            total += len(block)
+    return total
+
+
+def _ogg_crc(data):
+    table = []
+    for i in range(256):
+        r = i << 24
+        for _ in range(8):
+            r = ((r << 1) ^ 0x04C11DB7) if r & 0x80000000 else (r << 1)
+        table.append(r & 0xFFFFFFFF)
+    crc = 0
+    for byte in data:
+        crc = ((crc << 8) & 0xFFFFFFFF) ^ table[((crc >> 24) & 0xFF) ^ byte]
+    return crc
+
+
+def overstated_ogg(path, frames, extra):
+    """A real Vorbis file whose last page claims `extra` more frames than it holds."""
+    write_source(path, frames)
+    data = bytearray(path.read_bytes())
+    last = data.rindex(b'OggS')
+    struct.pack_into('<q', data, last + 6, frames + extra)
+    struct.pack_into('<I', data, last + 22, 0)
+    size = 27 + data[last + 26] + sum(data[last + 27:last + 27 + data[last + 26]])
+    struct.pack_into('<I', data, last + 22, _ogg_crc(bytes(data[last:last + size])))
+    path.write_bytes(bytes(data))
+
+
+@pytest.mark.parametrize('reencode', [True, False])
+def test_real_ogg_with_overstated_length_exports(tmp_path, reencode):
+    """Reproduces "Ogg Vorbis audio read-back mismatch" with a real file."""
+    source = tmp_path / 'song.ogg'
+    overstated_ogg(source, 44100, 1000)
+    with sf.SoundFile(source) as stream:
+        stated = stream.frames
+    actual = decoded_frames(source)
+    assert stated == 45100 and actual < stated
+    report = export_ogg(source, tmp_path / 'out.ogg', {'Name': 'Changed'} if reencode else None, reconcile_metadata=reencode)
+    assert any('start and chart timing are unchanged' in w.lower() for w in report['metadata_warnings']), report
+    assert decoded_frames(tmp_path / 'out.ogg') == actual
 
 
 def write_source(path, frames=44100):
@@ -139,11 +188,8 @@ def test_recording_header_slightly_longer_than_audio_exports(tmp_path, monkeypat
     overstate_frames(monkeypatch, [source] if reencode else [source, tmp_path / 'out.ogg'], 1000)
     report = export_ogg(source, tmp_path / 'out.ogg', {'Name': 'Changed'} if reencode else None, reconcile_metadata=reencode)
     assert report['operation'] == ('encoded_to_vorbis' if reencode else 'copied_without_reencoding')
-    with sf.SoundFile(tmp_path / 'out.ogg') as out:
-        got = sum(len(b) for b in out.blocks(blocksize=65536, always_2d=True))
-        stated = out.frames
-    assert any('start and chart timing are unchanged' in w.lower() for w in report['metadata_warnings']), (report, got, stated, decoded)
-    assert got == decoded
+    assert any('start and chart timing are unchanged' in w.lower() for w in report['metadata_warnings']), report
+    assert decoded_frames(tmp_path / 'out.ogg') == decoded
 
 
 def test_recording_far_shorter_than_its_header_is_refused(tmp_path, monkeypatch):
