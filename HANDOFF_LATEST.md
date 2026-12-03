@@ -17,6 +17,8 @@ export_cleaned(..., skipped=rows): logs "SKIPPED | path | reason", result status
 'skipped', summary 'skipped' count, FINISHED line skipped=. export_to called
 directly (tests) keeps the old behavior (blocked rows fail with a traceback).
 Inline button rather than a modal dialog so GUI tests never block.
+The output-folder-inside-source check runs before the skip offer.
+Windows CI run 47161242240 (eb8a5d3): 421 passed.
 Also answered: exports contain notes.chart + song.ogg + song.ini only; MIDI is
 an input format, never written by the batch cleaner.
 
