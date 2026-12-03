@@ -32,6 +32,14 @@ class CleanerPanel(QWidget):
         body=QWidget();scroll.setWidget(body);content=QVBoxLayout(body);content.setContentsMargins(0,0,8,0);content.setSpacing(8)
         if four_fret:
             content.addWidget(self.bulk_source_hint);content.addWidget(self.bulk_source);content.addWidget(self.bulk_sustains)
+        self.sysex_cleanup=QCheckBox('Allow reviewed MIDI SysEx removal')
+        self.sysex_cleanup.setToolTip('Opt in to remove unsupported guitar SysEx messages in MIDI input. Note timing is retained, but special gameplay mechanics may be lost.')
+        self.sysex_cleanup.toggled.connect(self.rescan_bulk)
+        content.addWidget(self.sysex_cleanup)
+        self.odd_meter_cleanup=QCheckBox('Allow reviewed odd-meter conversion to 4/4')
+        self.odd_meter_cleanup.setToolTip('Opt in to replace otherwise unsupported meters such as 7/8 with 4/4. Note ticks and BPM are preserved, but bar grouping and meter-dependent gameplay may change.')
+        self.odd_meter_cleanup.toggled.connect(self.rescan_bulk)
+        content.addWidget(self.odd_meter_cleanup)
         row=QHBoxLayout();content.addLayout(row)
         self.scan_button=QPushButton('Choose song folder…');self.scan_button.clicked.connect(self.browse);row.addWidget(self.scan_button)
         self.source_label=QLabel('Choose a collection folder; all subfolders are scanned.' if four_fret else 'Or drop a folder anywhere in this workspace');self.source_label.setObjectName('muted');self.source_label.setWordWrap(True);row.addWidget(self.source_label,1)
@@ -86,7 +94,11 @@ class CleanerPanel(QWidget):
         self.export_button=QPushButton('Start cleaning');primary(self.export_button);self.export_button.clicked.connect(self.browse_export);row.addWidget(self.export_button,1)
         self.table.itemChanged.connect(self.selection_changed);self.selection_changed()
     def inspection_options(self):
-        return dict(medium_source=self.bulk_source.currentText(),preserve_sustains=self.bulk_sustains.isChecked()) if self.four_fret else {}
+        options=dict(strip_guitar_sysex=self.sysex_cleanup.isChecked(),
+                     neutralize_odd_meters=self.odd_meter_cleanup.isChecked())
+        if self.four_fret:
+            options.update(medium_source=self.bulk_source.currentText(),preserve_sustains=self.bulk_sustains.isChecked())
+        return options
     def rescan_bulk(self,*args):
         if self.root and not self.owner.busy():self.scan(self.root)
     def filter_rows(self,*args):
@@ -314,7 +326,7 @@ class CleanerPanel(QWidget):
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button):widget.setEnabled(not busy)
         self.export_button.setEnabled(not busy and bool(self.rows))
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)
