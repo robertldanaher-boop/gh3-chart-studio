@@ -30,9 +30,10 @@ selects that song. Bob chose: delete blank tags rather than invent values.
 Evidence here: Linux py3.13, NO soundfile/mido/PySide6 (pip blocked). Pure tests
 (3) pass with local import stand-ins (not committed). Real libsndfile 1.2.2 via
 ctypes on Bob's actual song.ogg: old tag set -> "bad string"; new tag set writes,
-reads back as planned, 9,790,836 frames in = written = decoded. Not run here:
-tests/test_song_info.py audio/GUI tests (4), full suite, Windows. Check the
-GitHub Actions Windows run for this commit.
+reads back as planned, 9,790,836 frames in = written = decoded. Windows CI (GitHub Actions, run 47115341051 on 02a1b98): all 7 test_song_info
+tests passed; 1 failed / 400 passed overall -- test_core.test_unpaired still
+expected 0.18.6's removed "Unterminated" error. Updated to assert the warning;
+see the Actions run for the follow-up commit.
 
 Still open from Bob's log (not fixed in 0.18.7): MIDI "data byte must be in range
 0..127" (Attack Attack!, Machine Head, Frankenstein; mido strict parse, consider
