@@ -260,6 +260,9 @@ class CleanerPanel(QWidget):
         if not any(self.table.item(i,0).checkState()==Qt.Checked for i in range(len(self.rows))):self.status.setText('No songs checked. Click Select all or check individual rows.');return
         if not self.approve.isChecked():self.status.setText('Check the review approval above, then use the export button.');return
         if not self.output_path.text().strip():self.status.setText('Set an output folder using Change output folder.');return
+        output=Path(self.output_path.text().strip()).resolve()
+        if self.root and (output==self.root or output.is_relative_to(self.root)):
+            self.status.setText('Cannot start: output must be outside the scanned source folder. Change output folder above.');return
         checked=[row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked]
         blocked=[row for row in checked if row['errors'] or row['song'] is None]
         if blocked:
