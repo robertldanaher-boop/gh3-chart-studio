@@ -1,10 +1,12 @@
 # GH3 Chart Studio — 0.18.11 handoff
 
-## Unreleased compatibility patch: eight skipped Facelift Pack charts
+## Unreleased compatibility cleanup branch — Dec 3, 2026
 
-Latest cleanup.log (December 3): 27 of 27 selected exports succeeded; eight other charts were deliberately skipped. Four have MIDI guitar SysEx (Stick Stickly, Aesthetics of Hate, Fat Kid, Frankenstein); four have signatures such as 7/8, 3/8, 15/16 without exact x/4 representations (Selkies, Dyers Eve, Trapped Under Ice, Ted Nugent Guitar Battle). Earlier malformed MIDI, global event and Ogg defects no longer appear in the final run.
+The supplied `cleanup.log` shows four runs; latest: **27 exported, 0 failed, 8 skipped**. Four MIDI input files were skipped because they contain guitar SysEx: Stick Stickly, Aesthetics of Hate, Fat Kid, Frankenstein. Four chart inputs were skipped for meters with no exact quarter-note equivalent: Selkies, Dyers Eve, Trapped Under Ice, Ted Nugent Guitar Battle. Earlier Ogg, bad MIDI data byte, and chart event failures were resolved before this latest run.
 
-This branch, `fix/reviewed-sysex-odd-meter-cleanup`, proposes **two disabled-by-default opt-in cleanup controls** in the existing Clean songs and Prepare songs workspaces: drop guitar-track MIDI SysEx (may lose unsupported tap/HOPO mechanics) and change otherwise incompatible time signatures to 4/4 (keeps original notes, phrase ticks, BPM and tempo positions, but deliberately alters measure grouping and potentially HOPO/phrase behavior). Scans record each transformation and its warning; source files are never changed. Both require explicit review and approval before export. Regression tests are included, but actual eight source files and Windows CI / TheGHOST / Dolphin acceptance remain pending. Do not call this lossless, released or game-verified yet.
+Branch `fix/reviewed-sysex-odd-meter-cleanup` proposes **two default-off** checkboxes in Clean and Prepare, requiring rescan and explicit approval. Reviewed guitar SysEx removal drops unsupported markers in the export copy but may lose special tap/HOPO mechanics; playable notes, ticks, and BPM remain intact. Reviewed odd-meter conversion changes otherwise blocked signatures (7/8, 3/8, 15/16, etc.) to 4/4, retaining note/phrase ticks and tempo **but changing bar grouping and potentially meter-dependent gameplay**. Both operations appear in the scan's planned changes and warnings. Original input files remain unmodified. Regression tests exercise refusal without opt-in, MIDI SysEx timing, and meter conversion timing.
+
+**Not yet established:** Windows CI on this branch, verification against all eight original song files, TheGHOST import, and Dolphin gameplay. Do not describe these conversions as lossless or automatically enable them. Merging or packaging requires test review; keep v0.18.11 release untouched until accepted.
 
 Prepared December 3, 2026 (0.18.11/0.18.10/0.18.9/0.18.8/0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
 Claude). Give the next assistant this file and GH3_Chart_Studio_v0_18_6.zip, or
