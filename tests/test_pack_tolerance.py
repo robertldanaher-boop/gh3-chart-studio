@@ -266,7 +266,8 @@ def test_sysex_requires_review_and_preserves_midi_timing(tmp_path):
 
 
 def test_odd_meter_review_preserves_note_ticks_and_tempo(tmp_path):
-    path = fixture(tmp_path/'odd', metadata={'Name': 'Odd', 'Artist': 'A'})
+    source = tmp_path/'pack'
+    path = fixture(source/'odd', metadata={'Name': 'Odd', 'Artist': 'A'})
     original = read_chart(path)
     original.signatures = [(0,4,4), (768,7,8), (1536,15,16), (2304,3,8)]
     write_chart(original,path)
@@ -277,7 +278,7 @@ def test_odd_meter_review_preserves_note_ticks_and_tempo(tmp_path):
     assert row['song'].tempos == original.tempos
     assert row['song'].tracks == original.tracks
     assert len([x for x in row['changes'] if x['action']=='neutralize unsupported meter to 4/4']) == 3
-    results = export_cleaned([row], tmp_path/'out', tmp_path)
+    results = export_cleaned([row], tmp_path/'out', source)
     assert results[0]['status']=='exported',results
     reread = read_chart(Path(results[0]['folder'])/'notes.chart')
     assert reread.tracks == original.tracks
