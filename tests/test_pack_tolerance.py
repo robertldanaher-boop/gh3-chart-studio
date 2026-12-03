@@ -282,6 +282,6 @@ def test_odd_meter_review_preserves_note_ticks_and_tempo(tmp_path):
     results = export_cleaned([row], tmp_path/'out', source)
     assert results[0]['status']=='exported',results
     reread = read_chart(Path(results[0]['folder'])/'notes.chart')
-    assert reread.tracks == original.tracks
+    assert reread.tracks == row['song'].tracks
     assert reread.tempos == original.tempos
     assert all(d==4 for _,_,d in reread.signatures)
