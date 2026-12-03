@@ -24,10 +24,28 @@ def _choose_guitar_track(names):
     found = ', '.join(n for n in names if n) or 'none'
     raise ChartError(f'No guitar part in this MIDI (looked for PART GUITAR, T1 GEMS, PART GUITAR COOP, PART RHYTHM; found tracks: {found})')
 
+def _open_midi(path):
+    """Open a MIDI file; tolerate data bytes above 127 the way game MIDI readers do.
+
+    Some charting tools leave a value byte of 128-255 (usually a velocity) in a
+    message. mido rejects that ('data byte must be in range 0..127'); Clone Hero and
+    Moonscraper read the file anyway. Retry with mido's clip option, which turns
+    each such byte into 127, and say so. Note timing and pitches outside the bad
+    bytes are unaffected; a clipped pitch becomes 127, which is not a guitar gem.
+    """
+    try:
+        return mido.MidiFile(path), None
+    except (ValueError, OSError, EOFError) as exc:
+        if 'data byte must be in range' not in str(exc): raise
+    return mido.MidiFile(path, clip=True), ('This MIDI had out-of-range data values (above 127); '
+                                            'they were read as 127, as Clone Hero and Moonscraper do.')
+
+
 def read_midi(path, phrase_mode='modern'):
-    mid = mido.MidiFile(path)
+    mid, clip_warning = _open_midi(path)
     if mid.type == 2 or mid.ticks_per_beat <= 0: raise ChartError('Only synchronous PPQ MIDI type 0/1 is supported')
     song = Song(resolution=mid.ticks_per_beat)
+    if clip_warning: song.warnings.append(clip_warning)
     tempos, signatures = [], []
     names = [next((m.name for m in track if m.type=='track_name'), '') for track in mid.tracks]
     guitar_index, guitar_kind = _choose_guitar_track(names)

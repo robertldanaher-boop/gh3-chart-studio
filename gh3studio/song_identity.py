@@ -11,6 +11,14 @@ AUDIO_TAG_NAMES={'title':'Title','artist':'Artist','album':'Album','date':'Year'
                  'copyright':'Copyright','comment':'Comment','software':'Software','license':'License'}
 
 
+def audio_tag_value(tag,value):
+    """Text for an audio tag. Chart/song.ini years are often written ', 2008' (a Frets on
+    Fire convention so the year displays after the album); the tag gets just '2008'."""
+    text=str(value or '').strip()
+    if tag=='date':text=re.sub(r'^[\s,;]+','',text)
+    return text
+
+
 def plan_audio_tags(original_tags,metadata):
     """Tags to write into song.ogg and the song-info edits that implies.
 
@@ -21,7 +29,10 @@ def plan_audio_tags(original_tags,metadata):
     Returns (desired_tags, changes); each change is a reviewable song-info edit.
     """
     desired={};changes=[]
-    filled={tag:str(metadata[field]).strip() for field,tag in AUDIO_FIELDS.items() if metadata and str(metadata.get(field) or '').strip()}
+    filled={tag:audio_tag_value(tag,metadata[field]) for field,tag in AUDIO_FIELDS.items() if metadata and audio_tag_value(tag,metadata.get(field))}
+    # A fuller date already in the recording (2008-07-07) beats a bare year (2008) for the same year.
+    old_date=str(original_tags.get('date','')).strip()
+    if filled.get('date') and old_date[:4]==filled['date'][:4] and len(old_date)>len(filled['date']):filled['date']=old_date
     for tag,value in original_tags.items():
         if tag in filled:continue
         if str(value).strip():desired[tag]=value

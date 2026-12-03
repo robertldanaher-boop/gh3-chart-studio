@@ -1,12 +1,37 @@
-# GH3 Chart Studio — 0.18.8 handoff
+# GH3 Chart Studio — 0.18.9 handoff
 
-Prepared December 3, 2026 (0.18.8/0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
+Prepared December 3, 2026 (0.18.9/0.18.8/0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
 Claude). Give the next assistant this file and GH3_Chart_Studio_v0_18_6.zip, or
 point it at the GitHub repo below. The ZIP's repository.bundle holds the full
 history: `git clone repository.bundle studio`, then `git checkout main`.
 Release commit is RELEASE_COMMIT.txt in the ZIP.
 
-## Current 0.18.8 update (Claude) — test fix for blocked PowerShell scripts
+## Current 0.18.9 update (Claude) — Facelift Pack failures
+
+Bob's 0.18.8 run: 25 exported, 10 failed. Fixed (tests/test_pack_tolerance.py):
+- song_identity.audio_tag_value: 'date' strips leading ", ;" (FoF ", 2008");
+  plan_audio_tags keeps a longer original date with the same first 4 chars.
+- midiio._open_midi: on mido "data byte must be in range" retry MidiFile(clip=True)
+  + warning. Other exceptions re-raised unchanged.
+- chartio._event_text: global E events: valid JSON string as before; otherwise
+  Clone Hero rule (between first and last quote), inner " -> ', warning; unquoted
+  text accepted. Writer unchanged (json.dumps) -> no backslash escapes produced.
+- cleaner.rewrite_meters_as_quarters: n/d with n*4/d an integer >= 1 -> (n*4/d)/4,
+  listed as 'rewrite time signature' changes; any non-exact meter leaves the song
+  unchanged and blocks naming "n/d at tick t". Batch cleaner only; single-song
+  export (song_export) still blocks non-/4. hopo.py's numerator-based natural HOPO
+  rule then sees what TheGHOST will read.
+- audio_export: Ogg source whose header frames != decoded frames. Reproduced with
+  real libsndfile: last-page granule +1000 -> header 45100, decoded 44160; old code
+  compared the new file to the header -> "Ogg Vorbis audio read-back mismatch".
+  Now <=1 s difference: export decoded audio, warn; >1 s: SourceLengthError at
+  'decode source' -> FFmpeg recovery (must match header or refused). Copied
+  (reused) Oggs get the same 1 s tolerance on the full-decode check.
+  Slash's real file was NOT available; the cause is inferred from the error and
+  the fact that libsndfile's own Vorbis output always matches its header.
+- Still open: Guitar SysEx MIDI (Nothing More); 7/8-type meters; in-game checks.
+
+## Previous 0.18.8 update (Claude) — test fix for blocked PowerShell scripts
 
 Bob installed 0.18.7 (ZIP, Python 3.11.9, Windows): 399 passed, 1 skipped
 (symlinks), 1 failed -- test_powershell_installer_entry_points_parse: "running

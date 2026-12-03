@@ -8,6 +8,22 @@ from .model import ChartError
 from .song_identity import plan_audio_tags
 
 
+# Vorbis streams state their length in the last page's granule position. Some encoders
+# write a value past the samples that actually decode. A difference of up to one
+# second only changes where the audio ends; the start, and so chart synchronization,
+# is unchanged. Larger differences go to the FFmpeg recovery path, which must match
+# the header or the song is refused (possible truncation).
+TAIL_TOLERANCE_SECONDS=1
+
+
+def _tail_ok(header_frames,decoded_frames,sample_rate):
+    return abs(header_frames-decoded_frames)<=TAIL_TOLERANCE_SECONDS*sample_rate
+
+
+class SourceLengthError(ChartError):
+    """The recording decodes to a length far from its header; let FFmpeg try."""
+
+
 class AudioExportError(ChartError):
     def __init__(self,stage,path,cause,state):
         super().__init__(f'Audio {stage} failed for "{path}": {cause}')
@@ -18,7 +34,7 @@ def export_ogg(source_path,destination,metadata=None, *, reconcile_metadata=Fals
     try:
         return _export_checked(source_path,destination,metadata,reconcile_metadata=reconcile_metadata,padding_frames=padding_frames)
     except AudioExportError as first:
-        if first.stage not in ('open source','read source metadata','decode source') or not isinstance(first.cause,sf.LibsndfileError):
+        if first.stage not in ('open source','read source metadata','decode source') or not isinstance(first.cause,(sf.LibsndfileError,SourceLengthError)):
             raise
         from .audio_fallback import decode_to_pcm
         try:
@@ -46,6 +62,7 @@ def _export_checked(source_path,destination,metadata=None, *, reconcile_metadata
 
 def _export_soundfile(source_path,destination,metadata=None, *, reconcile_metadata=False,padding_frames=0,source_tags=None,state):
     if not isinstance(padding_frames,int) or padding_frames<0:raise ChartError("Invalid audio padding")
+    length_note=None
     source_path=Path(source_path);destination=Path(destination)
     with sf.SoundFile(source_path) as source:
         if source.channels not in (1,2) or source.frames<=0:
@@ -66,7 +83,7 @@ def _export_soundfile(source_path,destination,metadata=None, *, reconcile_metada
             with sf.SoundFile(destination,'w',format='OGG',subtype='VORBIS',samplerate=source.samplerate,channels=source.channels) as target:
                 state['stage']='write Ogg metadata'
                 for tag,value in desired_tags.items():setattr(target,tag,value)
-                state['stage']='write audio padding'
+                state['stage']='write audio padding';written=0
                 remaining=padding_frames
                 while remaining:
                     count=min(remaining,65536)
@@ -77,7 +94,15 @@ def _export_soundfile(source_path,destination,metadata=None, *, reconcile_metada
                     if not len(block):break
                     if not np.isfinite(block).all():raise ChartError('Audio contains nonfinite samples')
                     state.update(stage='write Ogg',path=str(destination))
-                    target.write(block)
+                    target.write(block);written+=len(block)
+                state.update(stage='decode source',path=str(source_path))
+                if written!=source.frames:
+                    if not _tail_ok(source.frames,written,source.samplerate):
+                        raise SourceLengthError(f'Recording header says {source.frames} frames but {written} decoded')
+                    length_note=(f'Recording header said {source.frames} frames; {written} decode '
+                                 f'({abs(written-source.frames)/source.samplerate*1000:.0f} ms at the end). '
+                                 'Exported the decoded audio; the start and chart timing are unchanged.')
+                    expected=(written+padding_frames,source.samplerate,source.channels)
                 state.update(stage='finalize Ogg',path=str(destination))
     state.update(stage='copy Ogg',path=str(destination))
     if reuse:shutil.copyfile(source_path,destination)
@@ -96,8 +121,13 @@ def _export_soundfile(source_path,destination,metadata=None, *, reconcile_metada
         for block in output.blocks(blocksize=65536,dtype='float32',always_2d=True):
             if not np.isfinite(block).all():raise ChartError('Exported Ogg contains nonfinite samples')
             decoded+=len(block)
-        if decoded!=expected[0]:raise ChartError('Exported Ogg decoded frame count mismatch')
-    metadata_warnings=[]
+        if decoded!=expected[0]:
+            # A copied original can carry the same small header/decode difference.
+            if not (reuse and _tail_ok(expected[0],decoded,expected[1])):
+                raise ChartError('Exported Ogg decoded frame count mismatch')
+            length_note=(f'Copied recording header says {expected[0]} frames; {decoded} decode '
+                         f'({abs(decoded-expected[0])/expected[1]*1000:.0f} ms at the end). Start and chart timing are unchanged.')
+    metadata_warnings=[length_note] if length_note else []
     # A copied original keeps its tags as they were; only a written file gets the edits.
     applied_tag_changes=[] if reuse else tag_changes
     removed=[c['field'] for c in applied_tag_changes if c['action']=='remove empty audio tag']

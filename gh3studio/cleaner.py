@@ -1,5 +1,6 @@
 """Reviewable multi-folder guitar-chart cleanup; never edits source folders."""
 import copy
+from fractions import Fraction
 import hashlib
 import json
 import traceback
@@ -20,6 +21,32 @@ def fingerprint(path):
     with Path(path).open('rb') as stream:
         for block in iter(lambda:stream.read(1024*1024),b''):h.update(block)
     return h.hexdigest()
+
+
+def rewrite_meters_as_quarters(song):
+    """Rewrite time signatures TheGHOST would misread into exact x/4 equivalents.
+
+    TheGHOST reads every chart signature as x/4, so 6/8 would become 6/4 bars, twice
+    the real length. A meter whose bar is a whole number of quarter notes has an
+    exact equivalent with the same bar length (6/8 -> 3/4, 12/8 -> 6/4, 2/2 -> 4/4).
+    Ticks, tempo and notes are untouched; only bar/beat lines can look different
+    (6/8 shows three beat lines per bar instead of two). Meters such as 7/8 or 5/8
+    have no x/4 form and stay for the user to resolve. Edits the song in place and
+    returns (changes, unresolved descriptions).
+    """
+    changes=[];unresolved=[];rewritten=[]
+    for tick,numerator,denominator in song.signatures:
+        if denominator==4:rewritten.append((tick,numerator,denominator));continue
+        quarters=Fraction(numerator*4,denominator)
+        bar=f'{numerator}/{denominator} at tick {tick}'
+        if quarters.denominator==1 and quarters>=1:
+            rewritten.append((tick,int(quarters),4))
+            changes.append({'action':'rewrite time signature','field':'Time signature','tick':tick,'from':f'{numerator}/{denominator}',
+                            'to':f'{int(quarters)}/4','reason':'same bar length; TheGHOST reads every signature as x/4. Notes and tempo unchanged.'})
+        else:
+            unresolved.append(bar);rewritten.append((tick,numerator,denominator))
+    if changes and not unresolved:song.signatures=rewritten
+    return (changes if not unresolved else []),unresolved
 
 
 def planned_song_info_changes(row,metadata):
@@ -87,7 +114,10 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                     row['hashes'][str(track)]=fingerprint(track)
                 except Exception as exc:row['errors'].append(f'Audio ({Path(track).name}): '+str(exc))
         if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
-        if any(d!=4 for _,_,d in song.signatures):raise ChartError('Non-/4 time signature needs manual review for TheGHOST; tempo/meter will not be guessed')
+        meter_changes,unresolved=rewrite_meters_as_quarters(song)
+        row['changes']+=meter_changes
+        if unresolved:raise ChartError('Time signature '+', '.join(unresolved)+' has no exact x/4 equivalent; TheGHOST reads every signature as x/4. '
+                                       'Correct the meter in an editor (tempo and notes will not be guessed)')
         from .synchronization import timing_values,normalize,inspect_anchors
         offset,delay=timing_values(song)
         for p in (path,path.parent/'song.ini'):

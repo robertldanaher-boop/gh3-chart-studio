@@ -1,3 +1,13 @@
+# 0.18.9 — Five Facelift Pack failures fixed
+
+From Bob's 0.18.8 run of Facelift Pack 1 (25 exported, 10 failed):
+- Year tags: chart/song.ini years written ", 2008" (an old Frets on Fire habit) now go into song.ogg as "2008". A fuller date already in the recording for the same year (2008-07-07) is kept.
+- MIDI files with a data value above 127 ("data byte must be in range 0..127": Attack Attack!, Machine Head, Frankenstein) are read the way Clone Hero and Moonscraper read them: the value becomes 127, with a warning. Other MIDI errors still stop the song.
+- Chart events with quotes inside their text ("Events, tick 19920: Extra data": Joan Jett) are read like Clone Hero does: the text between the first and last quote, inner quotes turned into single quotes, with a warning. Unquoted event text is accepted too.
+- Time signatures: TheGHOST reads every signature as x/4, so 6/8 would play as 6/4 bars, twice too long. Meters with an exact x/4 form are rewritten with the same bar length (6/8 -> 3/4, 12/8 -> 6/4, 2/2 -> 4/4) and listed in the song's changes; notes and tempo are untouched. Meters with no x/4 form (7/8, 5/8, 3/8) still stop the song, now naming the meter and tick.
+- "Ogg Vorbis audio read-back mismatch" (Slash Guitar Battle): the recording's header states a length that doesn't match the audio that decodes. Up to one second of difference at the end is accepted with a warning (the start, and chart sync, are unchanged); larger differences go to FFmpeg recovery and are refused if it can't match the header.
+- Not changed: Guitar SysEx in MIDI (Nothing More - Fat Kid) is still unsupported.
+
 # 0.18.8 — Install-time tests pass on PCs that block PowerShell scripts
 
 Bob's install of 0.18.7 stopped at the test check: 399 passed, 1 skipped, 1 failed. test_powershell_installer_entry_points_parse ran PowerShell without -ExecutionPolicy Bypass, and his PC's execution policy blocks scripts ("running scripts is disabled on this system"). GitHub's Windows runner allows scripts, so CI passed. The installer, uninstaller shortcut, .exe installer and the other PowerShell test already pass Bypass; the test now does too. No app behavior changed.

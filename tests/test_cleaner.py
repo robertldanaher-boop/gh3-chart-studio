@@ -86,8 +86,11 @@ def test_offset_auto_resolved_but_nonstandard_meter_blocks(tmp_path):
     path=fixture(tmp_path/'source',{'Name':'Song','Artist':'Artist','Offset':'0.1'})
     row=inspect_chart(path);assert not row['errors']
     assert row['synchronization']['automatic'] and row['synchronization']['reviewed_shift_ms']==0
+    # 0.18.9: 6/8 has an exact x/4 form (3/4) and is rewritten; 7/8 has none and still blocks.
     song=read_chart(path);song.metadata['Offset']='0';song.signatures=[(0,6,8)];write_chart(song,path)
-    assert 'Non-/4' in inspect_chart(path)['errors'][0]
+    row=inspect_chart(path);assert not row['errors'] and any(c['action']=='rewrite time signature' for c in row['changes'])
+    song.signatures=[(0,7,8)];write_chart(song,path)
+    assert 'no exact x/4 equivalent' in inspect_chart(path)['errors'][0]
 
 
 def test_ogg_tags_reconciled_in_clean_export(tmp_path):

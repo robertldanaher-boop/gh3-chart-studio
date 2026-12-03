@@ -5,6 +5,29 @@ from fractions import Fraction
 from pathlib import Path
 from .model import Song, Note, Phrase, ChartError, BASES
 
+def _event_text(args, tick, warnings):
+    """Text of a global event line ('E "section Verse 1"').
+
+    Clone Hero/Moonscraper take everything between the first and last quote, so
+    charts in the wild contain quotes inside quotes ('E "section "Solo""') and
+    unquoted text ('E end'). Read those the same way instead of failing the song;
+    inner double quotes become single quotes so the exported line stays readable
+    by TheGHOST, which has no escape syntax.
+    """
+    text = args.strip()
+    if '"' not in text: return text
+    try:
+        value = json.loads(text)
+        if isinstance(value, str): return value
+    except ValueError:
+        pass
+    first, last = text.index('"'), text.rindex('"')
+    inner = text[first + 1:last] if last > first else text.replace('"', '')
+    cleaned = inner.replace('"', "'").strip()
+    warnings.append(f'Event at tick {tick} had unusual quotes; read as {cleaned!r}.')
+    return cleaned
+
+
 def read_chart(path, *, cleanup=False):
     text = Path(path).read_text(encoding='utf-8-sig')
     sections = {}
@@ -68,7 +91,7 @@ def read_chart(path, *, cleanup=False):
                     else: raise ChartError(f'Unsupported sync event {typ}')
                 elif section == 'Events':
                     if typ != 'E': raise ChartError('Unsupported global event')
-                    song.events.append((tick, json.loads(args)))
+                    song.events.append((tick, _event_text(args, tick, song.warnings)))
                 elif typ == 'N':
                     lane, length = map(int, parts)
                     if 0 <= lane <= 4: song.tracks[difficulty].append(Note(tick, lane, length))
