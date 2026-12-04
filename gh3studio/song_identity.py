@@ -98,13 +98,17 @@ def export_folder_name(metadata,now=None):
     return part(metadata.get('Artist',''),'Unknown Artist')+' - '+part(metadata.get('Name',''),'Untitled Song')
 
 
-def export_folder_path(parent,metadata,source_path=None):
-    """Choose a nonexisting name, treating case-only collisions like Windows."""
+def export_folder_path(parent,metadata,source_path=None,reserved=None):
+    """Choose a nonexisting name, treating case-only collisions like Windows.
+
+    reserved: casefolded names already given to other songs in the same batch
+    (folders not created yet when songs export in parallel); treated as taken.
+    """
     parent=Path(parent);stem=export_folder_name(metadata)
     occupied={p.name.casefold():p for p in parent.iterdir()} if parent.exists() else {}
     name=stem;number=2
-    while name.casefold() in occupied:
-        if source_path:
+    while name.casefold() in occupied or name.casefold() in (reserved or ()):
+        if source_path and name.casefold() in occupied and name.casefold() not in (reserved or ()):
             import json
             existing=occupied[name.casefold()]
             try:

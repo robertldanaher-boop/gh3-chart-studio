@@ -1,3 +1,12 @@
+# 0.18.27 — Multi-core scans, parallel export, keep original audio
+
+- **Scans use more CPU cores.** Collections of 12 or more songs are checked in separate worker processes (up to 8, one fewer than the CPU's thread count), so chart reading is no longer limited to one core. Smaller scans keep using threads, because starting processes takes about a second. If worker processes can't start, the scan falls back to threads and the scan report says why. Workers run with pythonw.exe, so no console windows appear.
+- **Export runs several songs at once** (up to 6). Output folder names are chosen first, in song order, so same-named songs still get "(2)". cleanup.log stays in song order.
+- **Keep original song audio when possible** (new checkbox, on by default). An Ogg Vorbis recording that needs no timing change is copied byte-for-byte instead of re-encoded. Before, batch cleaning re-encoded almost every song just to rewrite its title/artist tags, which GH3 and TheGHOST don't read; each re-encode was slower and a second lossy encode. Turn the box off to re-encode and update tags as before. Audio is still re-encoded when it must be: MP3/WAV/FLAC/Opus sources, several instrument tracks mixed into one, added leading silence for timing, or a broken file recovered through FFmpeg.
+- **Timing.** Each exported song gets a TIMING line in cleanup.log (source check, audio and whether it was copied or encoded, chart/files, total), and the FINISHED line includes total seconds. Scan reports include time per stage (chart reading, audio checks, hashing, other) and how many songs ran at once.
+- The app's start files (`run_app.py`, `gh3studio/__main__.py`) load the interface only when run directly, so worker processes don't load Qt or open windows.
+- Edge case: a song that fails during export may leave its planned folder name unused, so a later same-named song in that batch can be "(2)" with no unnumbered folder.
+
 # 0.18.26 — Cancel, reuse scans across workspaces, faster checks
 
 - **Cancel next to the progress bar.** Any operation that can stop early (scans, re-checks, exports) now shows a Cancel button beside the progress bar at the bottom of the window. It changes to "Cancelling…" until the song in progress finishes. The Cancel buttons in each workspace still work.

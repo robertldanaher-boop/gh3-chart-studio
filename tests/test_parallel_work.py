@@ -1,0 +1,98 @@
+"""0.18.27: multi-core scanning, parallel export, timing, keep original audio."""
+import re
+import time
+from pathlib import Path
+import concurrent.futures
+from gh3studio import cleaner
+from gh3studio.cleaner import discover_charts, inspect_groups, export_cleaned, scan_charts
+from test_cleaner import fixture
+from test_gui import app
+
+
+def pack(root, names):
+    for i, (name, artist) in enumerate(names):
+        fixture(root / f'{i:02} {artist} - {name}', metadata={'Name': name, 'Artist': artist})
+    return root
+
+
+def comparable(rows):
+    return [(r['path'], r['errors'], r['changes'], r['metadata'], r['audio'], r['hashes']) for r in rows]
+
+
+SONGS = [(f'Song {i}', 'Artist') for i in range(4)]
+
+
+def test_process_inspection_matches_threads_and_shares_hashes(tmp_path):
+    root = pack(tmp_path / 'pack', SONGS)
+    groups = discover_charts(root)
+    threaded = inspect_groups(groups, processes=False, workers=2)
+    cache, metrics = {}, {}
+    processed = inspect_groups(groups, processes=True, workers=2, fingerprint_cache=cache, scan_metrics=metrics)
+    assert comparable(processed) == comparable(threaded)
+    assert metrics['parallel'] == 'processes' and metrics['workers'] == 2 and 'process_fallback' not in metrics
+    hashed = {p for r in processed for p in r['hashes']}
+    assert hashed and hashed <= set(cache)                       # worker hashes merged back into the session cache
+
+
+def test_processes_that_cannot_start_fall_back_to_threads(tmp_path, monkeypatch):
+    root = pack(tmp_path / 'pack', SONGS)
+    class Refused:
+        def __init__(self, *args, **kwargs):
+            raise OSError('process creation blocked')
+    monkeypatch.setattr(concurrent.futures, 'ProcessPoolExecutor', Refused)
+    metrics = {}
+    rows = inspect_groups(discover_charts(root), processes=True, scan_metrics=metrics)
+    assert len(rows) == 4 and metrics['parallel'] == 'threads'
+    assert 'process creation blocked' in metrics['process_fallback']
+
+
+def test_scan_records_time_per_stage(tmp_path):
+    root = pack(tmp_path / 'pack', SONGS[:2])
+    metrics = {}
+    rows = scan_charts(root, scan_metrics=metrics)
+    assert set(rows[0]['timing']) == {'parse', 'audio', 'hash', 'other', 'total'}
+    stages = metrics['song_seconds_by_stage']
+    assert set(stages) == {'parse', 'audio', 'hash', 'other', 'total'} and stages['total'] > 0
+
+
+def test_parallel_export_matches_one_at_a_time(tmp_path):
+    names = SONGS + [('Song 1', 'Artist')]                      # a duplicate name -> "(2)" folder
+    root = pack(tmp_path / 'pack', names)
+    rows = scan_charts(root)
+    one = export_cleaned(rows, tmp_path / 'one', root, workers=1)
+    many = export_cleaned(rows, tmp_path / 'many', root, workers=4)
+    folders = lambda results: [Path(r['folder']).name for r in results]
+    assert [r['status'] for r in many] == ['exported'] * 5
+    assert folders(one) == folders(many) and 'Artist - Song 1 (2)' in folders(many)
+    for a, b in zip(one, many):
+        assert (Path(a['folder']) / 'notes.chart').read_bytes() == (Path(b['folder']) / 'notes.chart').read_bytes()
+    log = (tmp_path / 'many' / 'cleanup.log').read_text(encoding='utf-8')
+    order = [int(n) for n in re.findall(r'SONG (\d+)/5', log)]
+    assert order == [1, 2, 3, 4, 5]
+    assert log.count('TIMING | ') == 5 and 'songs at once=4' in log and 'seconds=' in log
+    assert all({'verify_sources', 'audio', 'audio_operation', 'total'} <= set(r['timing']) for r in many)
+
+
+def test_cancelling_export_stops_unstarted_songs(tmp_path, monkeypatch):
+    root = pack(tmp_path / 'pack', [(f'Song {i}', 'Artist') for i in range(6)])
+    rows = scan_charts(root)
+    real = cleaner.export_song_folder
+    def slow(*args, **kwargs):
+        time.sleep(0.3)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(cleaner, 'export_song_folder', slow)
+    stop = []
+    results = export_cleaned(rows, tmp_path / 'out', root, lambda: bool(stop),
+                             lambda done, total, name: stop.append(1), workers=2)
+    assert 1 <= len(results) < 6
+    log = (tmp_path / 'out' / 'cleanup.log').read_text(encoding='utf-8')
+    assert 'cancelled=True' in log and f'unprocessed={6 - len(results)}' in log
+
+
+def test_keep_audio_checkbox_defaults_on_in_both_workspaces(app):
+    from gh3studio.gui import Window
+    w = Window()
+    for panel in (w.cleaner, w.adapt.bulk):
+        assert panel.keep_audio.isChecked()
+        assert panel.inspection_options()['keep_original_audio'] is True
+    w.close(); app.processEvents()

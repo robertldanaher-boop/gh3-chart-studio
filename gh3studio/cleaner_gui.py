@@ -53,6 +53,13 @@ class CleanerPanel(QWidget):
         self.dense_cleanup.setToolTip('Opt in to lower over-3500-gem difficulties to 3400 for a separate test. This alters gameplay note patterns; original files stay unchanged.')
         self.dense_cleanup.toggled.connect(self.refresh_compatibility)
         content.addWidget(self.dense_cleanup)
+        self.keep_audio=QCheckBox('Keep original song audio when possible (faster, no quality loss)')
+        self.keep_audio.setChecked(True)
+        self.keep_audio.setToolTip('An Ogg Vorbis recording that needs no timing change is copied byte-for-byte. '
+                                   'Its title/artist tags are then left as they are; GH3 and TheGHOST do not read them. '
+                                   'Turn off to re-encode every song so its tags match the song details.')
+        self.keep_audio.toggled.connect(self.refresh_audio_plan)
+        content.addWidget(self.keep_audio)
         row=QHBoxLayout();content.addLayout(row)
         self.scan_button=QPushButton('Choose song collection / parent folder…');self.scan_button.clicked.connect(self.browse);row.addWidget(self.scan_button)
         self.source_label=QLabel('Select the top-level collection folder; all nested song subfolders are searched.' if four_fret else 'Drop a parent collection folder here; nested subfolders are scanned recursively.');self.source_label.setObjectName('muted');self.source_label.setWordWrap(True);row.addWidget(self.source_label,1)
@@ -115,7 +122,7 @@ class CleanerPanel(QWidget):
     def inspection_options(self):
         options=dict(strip_guitar_sysex=self.sysex_cleanup.isChecked(),
                      neutralize_odd_meters=self.odd_meter_cleanup.isChecked(),
-                     reduce_dense=self.dense_cleanup.isChecked())
+                     reduce_dense=self.dense_cleanup.isChecked(),keep_original_audio=self.keep_audio.isChecked())
         if self.four_fret:
             options.update(medium_source=self.bulk_source.currentText(),preserve_sustains=self.bulk_sustains.isChecked())
         return options
@@ -127,6 +134,11 @@ class CleanerPanel(QWidget):
         if not self.rows:return
         self.reinspect([(i,row) for i,row in enumerate(self.rows)],'Re-checking all songs for the new Prepare settings (no folder search; unchanged files are not re-read for hashing)…',
                        'Updated {updated} songs for the new Prepare settings without rescanning the folder: {ready} ready, {remaining} blocked.',fresh=True)
+    def refresh_audio_plan(self,*args):
+        """Keep-audio changed: update the listed song-info (tag) edits for every song."""
+        if not self.root or not self.rows or self.owner.busy():return
+        self.reinspect([(i,row) for i,row in enumerate(self.rows)],'Updating planned audio changes for all songs (no folder search)…',
+                       'Updated planned audio changes for {updated} songs without rescanning.',fresh=True)
     def refresh_compatibility(self,*args):
         """Re-evaluate only charts affected by a changed compatibility option.
 
@@ -278,7 +290,8 @@ class CleanerPanel(QWidget):
                                 f'{sum(not r["errors"] for r in rows)} ready. '
                                 +('Folder search reused from this session; ' if self.scan_metrics.get('discovery_reused') else
                                   f'Scan: {self.scan_metrics.get("discovery_seconds",0):g}s discovery + ')+
-                                f'{self.scan_metrics.get("inspection_seconds",0):g}s inspection. Select a song to review.')
+                                f'{self.scan_metrics.get("inspection_seconds",0):g}s inspection '
+                                f'({self.scan_metrics.get("workers",1)} songs at once using {self.scan_metrics.get("parallel","threads")}). Select a song to review.')
     @staticmethod
     def row_values(row):
         """Song, artist, status and source text shown for one queue row."""
@@ -502,6 +515,7 @@ class CleanerPanel(QWidget):
         path=Path(path).resolve()
         from .cleaner import safe_export_destination
         if not safe_export_destination(self.root,path):self.status.setText('Cannot start: output must be outside source, or inside the dedicated GH3 output folder on Desktop.');return
+        keep_audio=self.keep_audio.isChecked()
         self.owner.goal='orange' if self.four_fret else 'clean';self.steps.set_step(2)
         self.status.setText(f'Starting cleanup of {len(selected)} checked songs. Output: {path}')
         def ready(results):
@@ -516,11 +530,11 @@ class CleanerPanel(QWidget):
                 if result.get('audio_recovered'):lines.append('Audio recovered automatically with FFmpeg; see validation.json for checks.')
                 lines.append('')
             self.results.setPlainText('\n'.join(lines));self.detail_tabs.setCurrentWidget(self.results);self.approve.setChecked(False)
-        self.owner.run_job('Cleaning and exporting song folders…',lambda cancel:export_cleaned(selected,path,self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),skipped=skipped),ready,True)
+        self.owner.run_job('Cleaning and exporting song folders…',lambda cancel:export_cleaned(selected,path,self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),skipped=skipped,keep_original_audio=keep_audio),ready,True)
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio):widget.setEnabled(not busy)
         self.export_button.setEnabled(not busy and bool(self.rows))
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)

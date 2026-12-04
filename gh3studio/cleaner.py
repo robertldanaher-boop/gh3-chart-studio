@@ -74,7 +74,7 @@ def rewrite_meters_as_quarters(song, *, neutralize_odd_meters=False):
     return (changes if not unresolved else []),unresolved
 
 
-def planned_song_info_changes(row,metadata):
+def planned_song_info_changes(row,metadata,keep_original_audio=False):
     """Audio-tag edits export_ogg will make, shown at scan time for review.
 
     Mirrors audio_export: an Ogg Vorbis copied unchanged keeps its tags; tags are
@@ -88,15 +88,23 @@ def planned_song_info_changes(row,metadata):
     desired,changes=plan_audio_tags(tags,metadata)
     padding=row.get('synchronization',{}).get('audio_padding_frames',0)
     reuse=(row['audio_format']=='OGG/VORBIS' and not row.get('audio_stems') and not padding and
-           not any(tags.get(k)!=v for k,v in desired.items() if k!='software'))
+           (keep_original_audio or not any(tags.get(k)!=v for k,v in desired.items() if k!='software')))
     return [] if reuse else changes
 
 
-def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False):
+def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False,keep_original_audio=False):
     path=Path(path).resolve()
     row={'path':str(path),'errors':[],'warnings':[],'changes':[],'metadata':{k:v for k,v in (metadata or {}).items() if k in FIELDS},'audio':str(audio) if audio else '','song':None,'hashes':{}}
+    # Per-song timing (seconds) for the scan report: chart reading, audio checks,
+    # source hashing, and everything else (cleanup/conversion planning).
+    timing={'parse':0.0,'audio':0.0,'hash':0.0};started=time.perf_counter()
+    def hashed(source):
+        mark=time.perf_counter()
+        try:return fingerprint(source,fingerprint_cache)
+        finally:timing['hash']+=time.perf_counter()-mark
     try:
         song=load(path,learning_only=True,cleanup=True,strip_guitar_sysex=strip_guitar_sysex)
+        timing['parse']=time.perf_counter()-started
         for warning in song.warnings:
             if warning.startswith('Reviewed SysEx cleanup:'):
                 row['changes'].append({'action':'remove unsupported guitar MIDI SysEx','reason':warning})
@@ -120,7 +128,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
         if chosen is None:
             row['errors'].append('No unambiguous full-mix audio: select the matching recording')
         else:
-            row['audio']=str(chosen)
+            row['audio']=str(chosen);audio_started=time.perf_counter();hash_before=timing['hash']
             for track in (stems or [chosen]):
                 try:
                     with sf.SoundFile(track) as stream:
@@ -131,9 +139,10 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                             row['audio_samplerate']=stream.samplerate
                             row['source_audio_tags']=stream.copy_metadata()
                             if not stems:row['audio_tags']=row['source_audio_tags']
-                    row['hashes'][str(track)]=fingerprint(track,fingerprint_cache)
+                    row['hashes'][str(track)]=hashed(track)
                 except Exception as exc:
                     row['errors'].append(f'Audio ({Path(track).name}): '+str(exc))
+            timing['audio']=time.perf_counter()-audio_started-(timing['hash']-hash_before)
         row['metadata']=fill_from_audio(song.metadata,chosen,tags=row.get('source_audio_tags'))
         # Renaming tools prefix "1. ", "3." to Artist/Title; remove them (manual edits below still win).
         from .song_identity import clean_track_numbers
@@ -162,7 +171,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
         from .synchronization import timing_values,normalize,inspect_anchors
         offset,delay=timing_values(song)
         for p in (path,path.parent/'song.ini'):
-            if p.exists():row['hashes'][str(p)]=fingerprint(p,fingerprint_cache)
+            if p.exists():row['hashes'][str(p)]=hashed(p)
         row['sync_source']=copy.deepcopy(song)
         row['sync_values']={'offset_seconds':offset,'delay_ms':delay}
         review_current=bool(sync_review is not None and sync_review.get('source_hashes')==row['hashes'] and
@@ -194,7 +203,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             row['synchronization']=plan;row['changes'].append(plan)
         if (offset or delay) and 'synchronization' not in row and sync_review is None:
             row['errors'].append('Automatic synchronization needs readable matching audio')
-        row['changes']+=planned_song_info_changes(row,song.metadata)
+        row['changes']+=planned_song_info_changes(row,song.metadata,keep_original_audio)
         if medium_source is not None:
             from .song_export import prepare_medium
             source=next((d for d in ('Expert','Hard') if song.tracks.get(d)),None) if medium_source=='Expert then Hard' else medium_source
@@ -237,6 +246,9 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             row['errors'].append('GH3 Wii fret gems over 3500: '+', '.join(f'{d} {n}' for d,n in excessive.items())+'. Enable reviewed dense-track test conversion, then inspect the proposed changes.')
         row['song']=clean if not row['errors'] else None
     except Exception as exc:row['errors'].append(str(exc))
+    total=time.perf_counter()-started
+    row['timing']={key:round(value,4) for key,value in timing.items()}
+    row['timing']['other']=round(max(0.0,total-sum(timing.values())),4);row['timing']['total']=round(total,4)
     return row
 
 
@@ -300,58 +312,127 @@ def discover_charts(root,cancel=lambda:False,scan_metrics=None):
 
 
 def scan_workers():
-    """Songs inspected at once. Hashing and audio/file reads release the GIL."""
+    """Songs inspected at once with threads. Hashing and file reads release the GIL."""
     return max(1,min(4,os.cpu_count() or 1))
 
 
-def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None):
+# Large collections are inspected in separate processes so chart parsing (pure
+# Python) uses several CPU cores. Process start-up costs about a second, so small
+# scans keep using threads.
+PROCESS_MIN_SONGS=12
+
+
+def process_workers():
+    return max(2,min(8,(os.cpu_count() or 2)-1))
+
+
+def _inspect_group(item,options,cache):
+    folder,paths=item
+    charts=[p for p in paths if p.suffix.lower()=='.chart']
+    preferred=[p for p in charts if p.name.lower()=='notes.chart']
+    choices=preferred or charts or [p for p in paths if p.name.lower() in ('notes.mid','notes.midi')] or paths
+    if len(choices)!=1:
+        return {'path':str(folder),'errors':['Multiple chart candidates; select a chart file for this row'],'warnings':[],'changes':[],'metadata':{},'audio':'','song':None,'hashes':{}}
+    row=inspect_chart(choices[0],fingerprint_cache=cache,**(options or {}))
+    if len(paths)>1:row['warnings'].append('Selected '+choices[0].name+'; other chart/MIDI alternatives in this folder were not exported.')
+    return row
+
+
+def _inspect_group_in_process(item,options,cache_entries):
+    """Runs in a worker process. Returns the row and any new hash-cache entries."""
+    cache=dict(cache_entries)
+    row=_inspect_group(item,options,cache)
+    return row,{key:value for key,value in cache.items() if cache_entries.get(key)!=value}
+
+
+def _cache_entries_for(folder,cache):
+    prefix=str(Path(folder).resolve()).casefold()
+    return {key:value for key,value in (cache or {}).items() if key.casefold().startswith(prefix)}
+
+
+def _worker_context():
+    import multiprocessing,sys
+    context=multiprocessing.get_context('spawn')
+    if os.name=='nt':
+        # pythonw.exe: worker processes must not open console windows.
+        windowless=Path(sys.executable).with_name('pythonw.exe')
+        if windowless.is_file():context.set_executable(str(windowless))
+    return context
+
+
+def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None,processes=None):
     """Inspect each discovered song folder; rows keep discovery order.
 
-    Songs are inspected in parallel (workers, default scan_workers()). Each song
-    is independent: inspect_chart reads its own files and returns a new row; the
-    shared fingerprint cache only maps a file signature to its hash. Cancelling
-    stops songs that have not started; songs already finished are kept, and
-    scan_metrics records cancelled=True with the counts.
+    processes=None chooses separate processes for collections of PROCESS_MIN_SONGS
+    or more (true multi-core), threads otherwise; True/False forces the choice.
+    Each song is independent: inspect_chart reads only its own files and returns a
+    new row. With processes, each worker gets the hash-cache entries for its own
+    folder and returns new ones, merged here. If processes cannot start, the scan
+    falls back to threads and records why. Cancelling stops songs that have not
+    started; finished songs are kept and scan_metrics records cancelled=True.
     """
     inspect_start=time.perf_counter()
     groups=list(groups)
+    if processes is None:processes=len(groups)>=PROCESS_MIN_SONGS and process_workers()>1
+    metrics=scan_metrics if scan_metrics is not None else {}
+    rows=[];done=0;mode='threads'
 
-    def one(item):
-        folder,paths=item
-        if cancel():return None
-        charts=[p for p in paths if p.suffix.lower()=='.chart']
-        preferred=[p for p in charts if p.name.lower()=='notes.chart']
-        choices=preferred or charts or [p for p in paths if p.name.lower() in ('notes.mid','notes.midi')] or paths
-        if len(choices)!=1:
-            return {'path':str(folder),'errors':['Multiple chart candidates; select a chart file for this row'],'warnings':[],'changes':[],'metadata':{},'audio':'','song':None,'hashes':{}}
-        row=inspect_chart(choices[0],fingerprint_cache=fingerprint_cache,**(inspect_options or {}))
-        if len(paths)>1:row['warnings'].append('Selected '+choices[0].name+'; other chart/MIDI alternatives in this folder were not exported.')
-        return row
+    def collect(futures,unpack):
+        nonlocal done
+        try:
+            for (folder,_),future in zip(groups,futures):
+                if future.cancelled():break
+                value=future.result()
+                row=unpack(value)
+                progress(done,len(groups),str(folder))
+                if row is not None:rows.append(row)
+                done+=1
+                if cancel():
+                    for pending in futures:pending.cancel()
+        finally:
+            for pending in futures:pending.cancel()
 
-    rows=[];done=0
-    workers=workers or scan_workers()
-    if workers==1 or len(groups)<2:
-        results=(one(item) for item in groups)
-        for (folder,_),row in zip(groups,results):
-            progress(done,len(groups),str(folder))
-            if row is not None:rows.append(row)
-            done+=1
-            if cancel():break
-    else:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=workers,thread_name_prefix='gh3-scan') as pool:
-            futures=[pool.submit(one,item) for item in groups]
-            try:
-                for (folder,_),future in zip(groups,futures):
-                    row=future.result()
-                    progress(done,len(groups),str(folder))
-                    if row is not None:rows.append(row)
-                    done+=1
-            finally:
-                for future in futures:future.cancel()
-    if scan_metrics is not None:
-        scan_metrics.update(inspection_seconds=round(time.perf_counter()-inspect_start,3),songs=len(rows),folders=len(groups),
-                            inspected=len(rows),cancelled=bool(cancel()) or len(rows)<len(groups),workers=workers)
+    if processes:
+        from concurrent.futures import ProcessPoolExecutor
+        from concurrent.futures.process import BrokenProcessPool
+        import pickle
+        count=workers or process_workers()
+        try:
+            with ProcessPoolExecutor(max_workers=count,mp_context=_worker_context()) as pool:
+                futures=[]
+                for item in groups:
+                    if cancel():break
+                    futures.append(pool.submit(_inspect_group_in_process,item,inspect_options,_cache_entries_for(item[0],fingerprint_cache)))
+                def unpack(value):
+                    row,entries=value
+                    if fingerprint_cache is not None:fingerprint_cache.update(entries)
+                    return row
+                collect(futures,unpack)
+            mode='processes';workers=count
+        except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError) as exc:
+            metrics['process_fallback']=f'{type(exc).__name__}: {exc}'
+            rows.clear();done=0;processes=False
+    if not processes:
+        workers=workers if workers and mode=='threads' and not metrics.get('process_fallback') else scan_workers()
+        def one(item):
+            return None if cancel() else _inspect_group(item,inspect_options,fingerprint_cache)
+        if workers==1 or len(groups)<2:
+            for (folder,_),item in zip(groups,groups):
+                row=one(item)
+                progress(done,len(groups),str(folder))
+                if row is not None:rows.append(row)
+                done+=1
+                if cancel():break
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=workers,thread_name_prefix='gh3-scan') as pool:
+                collect([pool.submit(one,item) for item in groups],lambda row:row)
+    stage={}
+    for row in rows:
+        for key,value in (row.get('timing') or {}).items():stage[key]=round(stage.get(key,0)+value,3)
+    metrics.update(inspection_seconds=round(time.perf_counter()-inspect_start,3),songs=len(rows),folders=len(groups),
+                   inspected=len(rows),cancelled=bool(cancel()) or len(rows)<len(groups),workers=workers,parallel=mode,
+                   song_seconds_by_stage=stage)
     return rows
 
 
@@ -368,9 +449,66 @@ def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,
     return inspect_groups(groups,cancel,progress,inspect_options=inspect_options,fingerprint_cache=fingerprint_cache,scan_metrics=metrics,workers=workers)
 
 
-def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lambda done,total,name:None,skipped=()):
+def export_workers():
+    """Songs exported at once. Ogg encoding/decoding and hashing run in C and release
+    the GIL; disk writes overlap. Each song writes only its own staging folder."""
+    return max(1,min(6,(os.cpu_count() or 2)//2))
+
+
+def _export_one(row,folder,keep_original_audio):
+    """Export one song; returns (result, log lines, timing). Never raises."""
+    started=time.perf_counter();lines=[];result={'source':row['path']};timing={}
+    try:
+        if row['errors'] or row['song'] is None:raise ChartError('; '.join(row['errors']) or 'No parsed chart is available')
+        mark=time.perf_counter()
+        if any(fingerprint(p)!=digest for p,digest in row['hashes'].items()):raise ChartError('Source changed after scan; rescan before export')
+        timing['verify_sources']=round(time.perf_counter()-mark,3)
+        song=copy.deepcopy(row['song'])
+        report={'operation':'clean-all-guitar-difficulties','cleanup_changes':row['changes'],'warnings':row['warnings'],'source_hashes':row['hashes']}
+        if row.get('conversion'):
+            report['operation']='bulk-four-fret-medium';report['conversion']=row['conversion']
+        if row.get('sync_source'):report['source_ini_metadata']=dict(row['sync_source'].ini_metadata)
+        sync=row.get('synchronization',{})
+        if sync:
+            report['synchronization']=sync
+            lines.append('SYNCHRONIZATION | '+json.dumps(sync,ensure_ascii=True))
+        if row.get('audio_stems'):lines.append('AUDIO TRACKS | mixing '+', '.join(Path(p).name for p in row['audio_stems']))
+        mark=time.perf_counter()
+        details=export_song_folder(song,report,folder,row.get('audio_stems') or row['audio'],row['path'],clean_all=True,
+                                   audio_padding_frames=sync.get('audio_padding_frames',0),overwrite=True,keep_original_audio=keep_original_audio)
+        audio=details['audio_export']
+        timing['audio']=audio.get('seconds',0);timing['audio_operation']=audio.get('operation','')
+        timing['chart_and_files']=round(time.perf_counter()-mark-timing['audio'],3)
+        tag_changes=audio.get('tag_changes',[])
+        if tag_changes:
+            result['song_info_changes']=tag_changes
+            lines.append('SONG INFO | '+'; '.join(f"{c['field']}: {c['from']} -> {c['to']}" for c in tag_changes))
+        if audio.get('fallback'):
+            result['audio_recovered']=True
+            lines.append('AUDIO RECOVERED | '+row['audio']+' | '+json.dumps(audio['fallback']))
+        if details.get('audio_stems'):
+            from .stems import describe
+            result['audio_mixed']=describe(details['audio_stems']);lines.append('AUDIO MIXED | '+result['audio_mixed'])
+        result.update(status='exported',folder=str(folder))
+        lines.append('EXPORTED | '+str(folder))
+    except Exception as exc:
+        result.update(status='failed',error=str(exc));lines.append('FAILED | '+str(exc)+'\n'+traceback.format_exc())
+    timing['total']=round(time.perf_counter()-started,3)
+    result['timing']=timing
+    return result,lines,timing
+
+
+def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lambda done,total,name:None,skipped=(),*,keep_original_audio=True,workers=None):
     """Export rows; `skipped` rows (blocked songs the user chose to skip) are logged
-    and reported with their reason, without an export attempt or traceback."""
+    and reported with their reason, without an export attempt or traceback.
+
+    Songs export in parallel (workers, default export_workers()). Output folder
+    names are assigned first, in song order, so same-named songs still get (2),
+    (3) as before. cleanup.log and cleanup_summary.json are written in song order
+    as each song finishes. Cancelling stops songs that have not started; songs in
+    progress finish. Each song's log ends with a TIMING line.
+    keep_original_audio: see song_export._export_song_folder.
+    """
     root=Path(source_root).resolve();dest=Path(destination).resolve()
     if not safe_export_destination(root,dest):raise ChartError('Choose an output directory outside the scanned source tree, or the dedicated GH3 output folder on Desktop')
     dest.mkdir(parents=True,exist_ok=True)
@@ -378,51 +516,48 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
     def log(message):
         with log_path.open('a',encoding='utf-8') as stream:
             stream.write(datetime.now().astimezone().isoformat(timespec='seconds')+' '+message+'\n')
-    log(f'START | source={root} | output={dest} | requested={len(rows)}'+(f' | skipped={len(skipped)}' if skipped else ''))
+    workers=workers or export_workers()
+    started=time.perf_counter()
+    log(f'START | source={root} | output={dest} | requested={len(rows)}'+(f' | skipped={len(skipped)}' if skipped else '')
+        +f' | songs at once={workers} | audio={"keep original Ogg when possible" if keep_original_audio else "re-encode to update tags"}')
     results=[]
     for row in skipped:
         reason='; '.join(row.get('errors') or ['No parsed chart is available'])
         log(f'SKIPPED | {row["path"]} | {reason}')
         results.append({'source':row['path'],'status':'skipped','error':reason})
-    for index,row in enumerate(rows,1):
-        if cancel():break
-        log(f'SONG {index}/{len(rows)} | '+row['path'])
-        progress(index-1,len(rows),row['path'])
-        result={'source':row['path']}
+    # Folder names first, in order, exactly as a one-at-a-time export would choose them.
+    from .song_identity import export_folder_path
+    reserved=set();folders=[]
+    for row in rows:
+        folder=None
+        if not row['errors'] and row['song'] is not None:
+            folder=export_folder_path(dest,row['song'].metadata,row['path'],reserved);reserved.add(folder.name.casefold())
+        folders.append(folder)
+    def summary(final=False):
+        data={'results':results,'requested':len(rows),'skipped':len(skipped),'processed':len(results)-len(skipped)}
+        if final:data['cancelled']=bool(cancel());data['workers']=workers;data['seconds']=round(time.perf_counter()-started,3)
+        (dest/'cleanup_summary.json').write_text(json.dumps(data,indent=2),encoding='utf-8')
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=workers,thread_name_prefix='gh3-export') as pool:
+        def run(row,folder):
+            return None if cancel() else _export_one(row,folder,keep_original_audio)
+        futures=[pool.submit(run,row,folder) for row,folder in zip(rows,folders)]
         try:
-            if row['errors'] or row['song'] is None:raise ChartError('; '.join(row['errors']) or 'No parsed chart is available')
-            if any(fingerprint(p)!=digest for p,digest in row['hashes'].items()):raise ChartError('Source changed after scan; rescan before export')
-            song=copy.deepcopy(row['song'])
-            from .song_identity import export_folder_path
-            folder=export_folder_path(dest,song.metadata,row['path'])
-            report={'operation':'clean-all-guitar-difficulties','cleanup_changes':row['changes'],'warnings':row['warnings'],'source_hashes':row['hashes']}
-            if row.get('conversion'):
-                report['operation']='bulk-four-fret-medium';report['conversion']=row['conversion']
-            if row.get('sync_source'):report['source_ini_metadata']=dict(row['sync_source'].ini_metadata)
-            sync=row.get('synchronization',{})
-            if sync:
-                report['synchronization']=sync
-                log('SYNCHRONIZATION | '+json.dumps(sync,ensure_ascii=True))
-            if row.get('audio_stems'):log('AUDIO TRACKS | mixing '+', '.join(Path(p).name for p in row['audio_stems']))
-            details=export_song_folder(song,report,folder,row.get('audio_stems') or row['audio'],row['path'],clean_all=True,audio_padding_frames=sync.get('audio_padding_frames',0),overwrite=True)
-            tag_changes=details['audio_export'].get('tag_changes',[])
-            if tag_changes:
-                result['song_info_changes']=tag_changes
-                log('SONG INFO | '+'; '.join(f"{c['field']}: {c['from']} -> {c['to']}" for c in tag_changes))
-            if details['audio_export'].get('fallback'):
-                result['audio_recovered']=True
-                log('AUDIO RECOVERED | '+row['audio']+' | '+json.dumps(details['audio_export']['fallback']))
-            if details.get('audio_stems'):
-                from .stems import describe
-                result['audio_mixed']=describe(details['audio_stems']);log('AUDIO MIXED | '+result['audio_mixed'])
-            result.update(status='exported',folder=str(folder))
-        except Exception as exc:
-            result.update(status='failed',error=str(exc));log('FAILED | '+str(exc)+'\n'+traceback.format_exc())
-        else:log('EXPORTED | '+str(folder))
-        results.append(result)
-        (dest/'cleanup_summary.json').write_text(json.dumps({'results':results,'requested':len(rows),'skipped':len(skipped),'processed':len(results)-len(skipped)},indent=2),encoding='utf-8')
+            for index,(row,future) in enumerate(zip(rows,futures),1):
+                value=future.result() if not future.cancelled() else None
+                if value is None:break
+                result,lines,timing=value
+                log(f'SONG {index}/{len(rows)} | '+row['path'])
+                for line in lines:log(line)
+                log('TIMING | '+' | '.join(f'{key} {value}s' if isinstance(value,(int,float)) else f'{key} {value}' for key,value in timing.items()))
+                results.append(result);summary()
+                progress(index,len(rows),row['path'])
+                if cancel():
+                    for pending in futures:pending.cancel()
+        finally:
+            for pending in futures:pending.cancel()
     processed=len(results)-len(skipped)
-    (dest/'cleanup_summary.json').write_text(json.dumps({'results':results,'requested':len(rows),'skipped':len(skipped),'processed':processed,'cancelled':bool(cancel())},indent=2),encoding='utf-8')
+    summary(final=True)
     log(f'FINISHED | exported={sum(r["status"]=="exported" for r in results)} | failed={sum(r["status"]=="failed" for r in results)} | '
-        f'skipped={len(skipped)} | unprocessed={len(rows)-processed} | cancelled={bool(cancel())}')
+        f'skipped={len(skipped)} | unprocessed={len(rows)-processed} | cancelled={bool(cancel())} | seconds={round(time.perf_counter()-started,1)}')
     return results

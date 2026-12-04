@@ -77,7 +77,10 @@ def export_song_folder(song, report, destination, audio_path, source_path=None, 
     return _export_song_folder(song,report,destination,audio_path,source_path,**options)
 
 
-def _export_song_folder(song, report, destination, audio_path, source_path=None, *, clean_all=False, audio_padding_frames=0, editor_all=False, overwrite=False):
+def _export_song_folder(song, report, destination, audio_path, source_path=None, *, clean_all=False, audio_padding_frames=0, editor_all=False, overwrite=False, keep_original_audio=False):
+    """keep_original_audio: copy an Ogg Vorbis recording byte-for-byte whenever no
+    timing silence is needed, instead of re-encoding just to rewrite its title/artist
+    tags (GH3 and TheGHOST do not read them). Faster, and no second lossy encode."""
     destination=Path(destination);audio_path=Path(audio_path)
     combined=bool(report.get("all_difficulty_cleanup") or report.get("conversion",{}).get("all_difficulty_cleanup"))
     if combined:
@@ -125,7 +128,10 @@ def _export_song_folder(song, report, destination, audio_path, source_path=None,
     destination.parent.mkdir(parents=True,exist_ok=True)
     stage=Path(tempfile.mkdtemp(prefix='.gh3-song-',dir=destination.parent))
     try:
-        audio_details=export_ogg(audio_path,stage/'song.ogg',song.metadata,reconcile_metadata=clean_all or editor_all,padding_frames=audio_padding_frames)
+        import time
+        audio_started=time.perf_counter()
+        audio_details=export_ogg(audio_path,stage/'song.ogg',song.metadata,reconcile_metadata=(clean_all or editor_all) and not keep_original_audio,padding_frames=audio_padding_frames)
+        audio_details['seconds']=round(time.perf_counter()-audio_started,3)
         frames,rate,channels=(audio_details[k] for k in ('frames','sample_rate','channels'))
         write_chart(output,stage/'notes.chart');reopened=read_chart(stage/'notes.chart')
         if reopened.tracks!=song.tracks or reopened.events!=output.events or reopened.signatures!=song.signatures:

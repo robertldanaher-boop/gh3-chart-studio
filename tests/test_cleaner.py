@@ -172,14 +172,28 @@ def test_offset_auto_resolved_but_nonstandard_meter_blocks(tmp_path):
 
 
 def test_ogg_tags_reconciled_in_clean_export(tmp_path):
+    # 0.18.27: tag rewriting (which requires a re-encode) is now opt-in via
+    # keep_original_audio=False; the default keeps the original Ogg byte-for-byte.
+    path=fixture(tmp_path/'source');(path.parent/'song.wav').unlink()
+    with sf.SoundFile(path.parent/'song.ogg','w',samplerate=44100,channels=1,format='OGG',subtype='VORBIS') as stream:
+        stream.title='Wrong';stream.artist='Wrong';stream.write(np.zeros(4410))
+    row=inspect_chart(path,keep_original_audio=False);assert not row['errors']
+    results=export_cleaned([row],tmp_path/'out',path.parent,keep_original_audio=False)
+    with sf.SoundFile(Path(results[0]['folder'])/'song.ogg') as stream:
+        assert stream.copy_metadata()['title']=='Song †'
+        assert stream.copy_metadata()['artist']=='Artist'
+
+
+def test_original_ogg_kept_byte_for_byte_by_default(tmp_path):
     path=fixture(tmp_path/'source');(path.parent/'song.wav').unlink()
     with sf.SoundFile(path.parent/'song.ogg','w',samplerate=44100,channels=1,format='OGG',subtype='VORBIS') as stream:
         stream.title='Wrong';stream.artist='Wrong';stream.write(np.zeros(4410))
     row=inspect_chart(path);assert not row['errors']
+    assert not any(c.get('song_info') and c['action']=='set audio tag from song details' for c in row['changes'])
     results=export_cleaned([row],tmp_path/'out',path.parent)
-    with sf.SoundFile(Path(results[0]['folder'])/'song.ogg') as stream:
-        assert stream.copy_metadata()['title']=='Song †'
-        assert stream.copy_metadata()['artist']=='Artist'
+    out=Path(results[0]['folder'])/'song.ogg'
+    assert out.read_bytes()==(path.parent/'song.ogg').read_bytes()
+    assert results[0]['timing']['audio_operation']=='copied_without_reencoding'
 
 
 @pytest.mark.parametrize('broken',[False,True])

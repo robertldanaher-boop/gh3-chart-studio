@@ -1,5 +1,5 @@
 # GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
-Updated December 4, 2026 · v0.18.26 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+Updated December 4, 2026 · v0.18.27 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
 
 ## Quick start
 - Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
@@ -19,12 +19,26 @@ User confirms testing is working: **Prepare Songs → Collection → Expert then
 - GH3 Wii import is via TheGHOST, then verify in Dolphin/Wii. Automated structural checks do NOT guarantee every chart imports or plays. Conservative note-gem limit >3500 blocks unless user opts in to separate reviewed test conversion. Other MIDI SysEx and meter normalization fixes are opt-in.
 
 ## Remaining work and quality gates
-- v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 (cancel, shared review session, parallel inspection) must pass its own Windows run, and its `GH3ChartStudio-Python-0.18.26` artifact must exist, before it is linked. Check the **new** Windows CI status before claiming success.
+- v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 passed Windows CI run 47430187536 (446 tests). v0.18.27 (process-based scanning, parallel export, keep original audio, timing) must pass its own Windows run, and its `GH3ChartStudio-Python-0.18.27` artifact must exist, before it is linked. Check the **new** Windows CI status before claiming success.
 - Keep CI passing. Prefer correcting actual issues rather than muting assertions. Check each newly generated artifact before linking. User requires a **direct and verified Python ZIP artifact link for every new version**, not only a link to a run or an unverified installer.
 - Increment the version in `gh3studio/__init__.py`, `pyproject.toml`, `README.md`, `CHANGELOG.md`, `HANDOFF_LATEST.md` on each new version.
 - Retain clean separation between experimental modules/tools and everyday Prepare/Clean workflows. Avoid redundant screens and controls. Respect 1024×700 layouts, large-text accessibility, nested song discovery, and no Orange on Medium. Preserve valid source tempo/timing/chords/sustains as much as possible; verify changes via automated tests and real game.
 - Always update this handoff when making material changes. Do NOT report an unsigned installer as signed; do not promise future builds without verifying CI artifacts.
 
+
+---
+
+# GH3 Chart Studio v0.18.27 — Multi-core scans, parallel export, keep original audio (December 4, 2026)
+
+User: "only using 6% of our CPU" during a scan; asked about GPU and 64 GB RAM; asked why audio is re-encoded. Recommendations given and approved: (1) timing per stage, (2) parallel export, (3) copy audio instead of re-encoding when only tags differ, (4) true multi-core scanning. GPU and RAM: not useful for this workload (small files, branchy parsing, CPU-only Vorbis), so not pursued.
+
+Re-encode rule found: `audio_export` copied an Ogg Vorbis source only when no padding AND (no tag reconciliation OR tags already matched). Batch cleaning always reconciled (`clean_all`), so almost every song was re-encoded for cosmetic tags. Now `keep_original_audio` (GUI checkbox `CleanerPanel.keep_audio`, default on) disables reconciliation for export and the scan-time song-info plan (`planned_song_info_changes(..., keep_original_audio)`). Re-encoding still happens for non-Vorbis sources, stems mixes, timing padding and FFmpeg recovery.
+
+Scanning: `inspect_groups` uses processes for 12+ songs (see AGENT_HANDOFF). Each worker gets the hash-cache entries under its song folder and returns new ones, merged in the parent. `inspect_chart` adds `row['timing']` (parse/audio/hash/other/total); `scan_metrics['song_seconds_by_stage']`, `workers`, `parallel`. `run_app.py` and `gh3studio/__main__.py` now import the GUI inside the `__main__` guard (spawn re-imports the main module).
+
+Export: `export_cleaned` assigns folders sequentially (`export_folder_path(..., reserved)`), runs `_export_one` per song in a thread pool, writes log lines/summary in song order as each completes, TIMING per song, FINISHED with seconds; `cleanup_summary.json` adds workers/seconds and per-result timing. Known edge: a song that fails during export still consumed its reserved name.
+
+Tests: `tests/test_parallel_work.py` (process vs thread parity and hash merge, fallback when processes can't start, stage timing, parallel export == one-at-a-time incl. "(2)" naming and ordered log, export cancel, checkbox defaults); `tests/test_cleaner.py` reconciliation test now passes keep_original_audio=False and a new test checks byte-for-byte copy by default. Not measured on Bob's hardware yet; ask for the new scan report / cleanup.log timings.
 
 ---
 
