@@ -1,3 +1,10 @@
+# 0.18.21 — Restore Python ZIP alongside optional Windows installer
+
+- Every Windows CI build now produces a `GH3ChartStudio-Python-<version>.zip` archive containing the tracked app source, `START_WINDOWS.cmd`, requirements and supporting assets. Unzip and run `START_WINDOWS.cmd`; Python 3.11 x64 is bootstrapped as before. This avoids requiring a separately downloaded unsigned installer EXE.
+- Existing Inno Setup installer is retained as an alternative, **not claimed to be signed**. No Azure account or signing credentials are required to produce or run the Python package. A successful GitHub test does not guarantee the EXE passes Chrome Safe Browsing.
+- GitHub Releases now attach both Python ZIP and EXE when a matching-version release workflow successfully completes. CI artifacts also contain a separate portable Python ZIP.
+- Source archives are constructed deterministically from Git-tracked files, never .venv or generated installer outputs. Do not bypass Chrome security warnings to obtain unsigned EXEs; prefer the ZIP while publisher signing is unresolved.
+
 # 0.18.20 — Organize exports by source collection folder
 
 - Default cleaned export destination is now `<source parent>/GH3 Cleaned Output/<source folder name>/`, not a shared flat `GH3 Cleaned Output` folder. For example, scanning `Puppetz 1` creates `GH3 Cleaned Output/Puppetz 1/<artist - song>/notes.chart`.

@@ -1,3 +1,15 @@
+# GH3 Chart Studio v0.18.21 — Portable Python package restored (December 4, 2026)
+
+User's Chrome newly blocked an unsigned Inno Setup EXE for v0.18.20. There is NO Azure account, and user prefers returning to the original non-installer workflow rather than requiring cloud signing. Do **not** force Azure, pretend code is signed, or suggest bypassing Safe Browsing.
+
+## Changes
+- Added `tools/package_source_zip.py` producing `dist/GH3ChartStudio-Python-<version>.zip` of tracked app files inside `GH3 Chart Studio/`. User unpacks and double-clicks `START_WINDOWS.cmd`; existing Python 3.11 + private .venv bootstrap still works. Unlike the Inno installer, no unsigned EXE is downloaded; the bootstrap may download the officially signed Python runtime if missing.
+- `.github/workflows/windows.yml` now uploads the Python ZIP artifact on every CI run and attaches both ZIP and EXE on published releases. The installer remains OPTIONAL and UNSIGNED until a legitimate signing identity is available. No Azure secrets required.
+- Both formats must match runtime version; tests and separate gameplay validation still required. The previous v0.18.20 Windows installer compiled but Chrome blocked the download, so direct its user to the new Python archive instead. Before sharing link verify the v0.18.21 ZIP artifact exists and workflow passed.
+- Follow all previously documented constraints on GH3 Wii compatibility, note-density reviewing, 4-fret Medium, no source modification, and output `GH3 Cleaned Output/<parent source folder>/<individual song>`.
+
+---
+
 # GH3 Chart Studio v0.18.20 — Export folder naming handoff (December 4, 2026)
 
 The user requests the **export folder be named for the parent source collection**, e.g. `Puppetz 1`, instead of putting every individual song from multiple packs in a single shared output directory. Implemented automatically for default exports:

@@ -1,4 +1,4 @@
-# GH3 Chart Studio 0.18.20 (review branch) — Wii chart workshop
+# GH3 Chart Studio 0.18.21 (review branch) — Wii chart workshop
 
 **Streamlined workspace:** Home → Prepare my songs. Choose chart or folder from one toolbar, review, then export. Clean only is the secondary option when you want to retain existing difficulty choices. [Windows steps](docs/M13_RELEASE.md).
 
@@ -23,6 +23,18 @@
 Prepare existing authored song folders for GH3 Wii, or create a challenging
 four-fret Medium from Expert/Hard. The primary interface has **Home**, **Clean only** and **Prepare songs**. Audio generation and pattern tools remain under
 **Tools in reserve**; they are not part of the main workflow.
+
+## Choose a download format
+
+- **Recommended while browser warnings affect unsigned installers:** Download
+  `GH3ChartStudio-Python-<version>.zip`, extract all files, and double-click
+  `START_WINDOWS.cmd` inside the `GH3 Chart Studio` folder.
+- The Python ZIP is not a prebuilt EXE. It uses Python 3.11 x64 and the pinned
+  environment installer already included in this project; internet may be
+  required for initial dependencies. No Azure account is necessary.
+- The optional `GH3ChartStudio-Setup-<version>.exe` is currently **unsigned**.
+  A successful CI build does not mean it will pass Chrome Safe Browsing.
+  Do not bypass a dangerous-download warning just to use the installer.
 
 ## Start on Windows 10/11 x64
 

@@ -55,6 +55,19 @@ jobs:
             exit 1
           }
 
+      # Always publish a Python-based ZIP for users whose browsers block
+      # unsigned installer executables. No cloud code-signing account required.
+      - name: Package portable Python source ZIP
+        shell: pwsh
+        run: python tools/package_source_zip.py
+
+      - name: Upload Python/source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: GH3ChartStudio-Python-${{ steps.version.outputs.value }}
+          path: dist/GH3ChartStudio-Python-*.zip
+          if-no-files-found: error
+
       - name: Install Inno Setup
         shell: pwsh
         run: |
@@ -76,5 +89,8 @@ jobs:
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" (Get-ChildItem installer/output/*.exe).FullName --clobber
+        run: |
+          $assets = @((Get-ChildItem installer/output/*.exe).FullName)
+          $assets += @((Get-ChildItem dist/GH3ChartStudio-Python-*.zip).FullName)
+          gh release upload "${{ github.event.release.tag_name }}" $assets --clobber
         shell: pwsh
