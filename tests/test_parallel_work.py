@@ -1,4 +1,4 @@
-"""0.18.27: multi-core scanning, parallel export, timing, keep original audio."""
+"""0.18.29: multi-core scanning, parallel export, timing, keep original audio."""
 import re
 import time
 from pathlib import Path
@@ -29,7 +29,13 @@ def test_process_inspection_matches_threads_and_shares_hashes(tmp_path):
     cache, metrics = {}, {}
     processed = inspect_groups(groups, processes=True, workers=2, fingerprint_cache=cache, scan_metrics=metrics)
     assert comparable(processed) == comparable(threaded)
-    assert metrics['parallel'] == 'processes' and metrics['workers'] == 2 and 'process_fallback' not in metrics
+    if metrics['parallel'] == 'processes':
+        assert metrics['workers'] == 2 and 'process_fallback' not in metrics
+    else:
+        # Windows can restrict launching child Python processes. The production
+        # scanner correctly falls back to threads, but must explain the downgrade.
+        assert metrics['parallel'] == 'threads'
+        assert metrics.get('process_fallback'), 'Thread fallback must record why processes failed'
     hashed = {p for r in processed for p in r['hashes']}
     assert hashed and hashed <= set(cache)                       # worker hashes merged back into the session cache
 

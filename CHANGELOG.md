@@ -1,3 +1,10 @@
+# 0.18.29 — Windows startup tolerates documented process-scan fallback
+
+- Fixes user-reported startup test failure on Windows Python 3.11.9: `test_process_inspection_matches_threads_and_shares_hashes` expected `parallel=processes` unconditionally even when the application correctly fell back to threads after a process-start failure.
+- Test still requires identical song inspection results, shared hash-cache entries, and correct two-worker multiprocess metrics when processes succeed; it accepts `parallel=threads` **only** when a nonempty `process_fallback` diagnostic explains why processes could not run.
+- Keeps real production scanner behavior intact, including safe fallback to threads. Regression for explicitly blocked process creation remains in place.
+- The user supplied a local Windows startup log showing 451 passed, 1 failed, 1 skipped. CI status for this new version must be checked before sharing its archive.
+
 # 0.18.28 — Several song sources, duplicate songs kept once, audio plan per song
 
 - **Several sources in one review.** "Add another source folder…" adds more song folders to the current review; dropping several folders at once scans them all. Every source is searched with all its subfolders. A folder inside another selected folder is counted once. Already-searched sources aren't searched again when you add one.

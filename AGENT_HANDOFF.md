@@ -1,5 +1,5 @@
 # GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
-Updated December 4, 2026 · v0.18.28 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+Updated December 4, 2026 · v0.18.29 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
 
 ## Quick start
 - Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
@@ -21,6 +21,10 @@ User confirms testing is working: **Prepare Songs → Collection → Expert then
 - Prepare collections export under `GH3 Four Fret Output\<source folder name>\`, Clean Only under `GH3 Cleaned Output\<source folder name>\`.
 - Per-song output includes `notes.chart`, `song.ogg`, `song.ini`, plus validation/report. Never silently overwrite source files, and prevent arbitrary inside-source output directories.
 - GH3 Wii import is via TheGHOST, then verify in Dolphin/Wii. Automated structural checks do NOT guarantee every chart imports or plays. Conservative note-gem limit >3500 blocks unless user opts in to separate reviewed test conversion. Other MIDI SysEx and meter normalization fixes are opt-in.
+
+## v0.18.29 — Windows startup parallel test fix (December 4, 2026)
+User startup log from Python 3.11.9 x64, Windows: 451 passed, 1 failed, 1 skipped. Failure `tests/test_parallel_work.py::test_process_inspection_matches_threads_and_shares_hashes`: process inspection legitimately fell back to threads on that machine, but test asserted processes regardless of process-creation restrictions. The scanner explicitly supports this fallback and reports `process_fallback` diagnostic, and another test covers forced process creation failure. Adjusted test to allow a thread fallback **only if a reason is recorded**, retaining parity, hashes, and process-mode worker-count verification. No production behavior changed. Users should continue to see normal startup once local test passes. CI verification and artifact publication pending.
+
 
 ## Remaining work and quality gates
 - v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 passed Windows CI run 47430187536 (446 tests). v0.18.27 passed Windows CI run 47436075688 (453 tests). v0.18.28 passed Windows CI run 47438486072 (460 tests) after test fixes (test_cleaner_bulk_selection_and_visible_start now uses distinct songs, since identical fixtures are duplicates). Link only a `GH3ChartStudio-Python-0.18.28` artifact from a successful run of the branch head. Check the **new** Windows CI status before claiming success.
