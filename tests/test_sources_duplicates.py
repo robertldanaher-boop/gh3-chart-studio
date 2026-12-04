@@ -28,14 +28,16 @@ def test_duplicates_identical_files_and_same_title(tmp_path):
     shutil.copytree(a / 'Metallica - One', b / 'copy of One')                        # identical files
     fixture(b / 'one again', metadata={'Name': 'ONE!', 'Artist': 'metallica'})          # same song, other chart
     rows = scan_charts(a) + scan_charts(b)
+    by = {Path(r['path']).parent.name: r for r in rows}
+    one, other, copy, again = by['Metallica - One'], by['Band - Other'], by['copy of One'], by['one again']
+    assert rows.index(one) < rows.index(copy) and rows.index(one) < rows.index(again)   # source order: A before B
     changed = mark_duplicates(rows)
-    flags = [r.get('duplicate_of') for r in rows]
-    assert flags[0] is None and flags[1] is None and len(changed) == 2
-    assert flags[2] == {'path': rows[0]['path'], 'reason': 'identical files'}
-    assert flags[3] == {'path': rows[0]['path'], 'reason': 'same artist and title'}
-    rows[0]['errors'] = ['blocked']                                                     # prefer a ready copy
+    assert one.get('duplicate_of') is None and other.get('duplicate_of') is None and len(changed) == 2
+    assert copy['duplicate_of'] == {'path': one['path'], 'reason': 'identical files'}
+    assert again['duplicate_of'] == {'path': one['path'], 'reason': 'same artist and title'}
+    one['errors'] = ['blocked']                                                         # prefer a ready copy
     mark_duplicates(rows)
-    assert rows[2].get('duplicate_of') is None and rows[0]['duplicate_of']['path'] == rows[2]['path']
+    assert copy.get('duplicate_of') is None and one['duplicate_of']['path'] == copy['path']
 
 
 def test_destinations_one_subfolder_per_source():
