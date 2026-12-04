@@ -1,3 +1,12 @@
+# 0.18.26 — Cancel, reuse scans across workspaces, faster checks
+
+- **Cancel next to the progress bar.** Any operation that can stop early (scans, re-checks, exports) now shows a Cancel button beside the progress bar at the bottom of the window. It changes to "Cancelling…" until the song in progress finishes. The Cancel buttons in each workspace still work.
+- **Cancelled scans say so.** A cancelled scan lists the songs it finished and says "Scan cancelled: N of M song folders checked" instead of looking complete.
+- **Switch workspaces without rescanning.** Prepare songs and Clean only now share one review session. After scanning a collection in one, opening the other checks the same songs there automatically without searching the folders again, and unchanged files are not re-read for hashing. Switching back keeps each workspace's results. Exports still re-read and verify every source file.
+- **Changing Prepare's source difficulty or sustain option** re-checks the songs already in the queue instead of rescanning the folder. Song details or audio you chose yourself are kept; everything else is re-detected as in a new scan.
+- **Faster inspection.** Songs are checked up to four at a time; results and their order are the same as checking one at a time. The scan report records how many ran at once.
+- Choosing a folder still does a fresh folder search, so new song folders are picked up.
+
 # 0.18.25 — Faster review queue
 
 - After a single-song recheck (Edit song details, choose audio or chart, timing review) or a compatibility-option change, only the changed songs' rows are updated. Before, the whole queue was rebuilt each time.

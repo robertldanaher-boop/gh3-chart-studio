@@ -1,5 +1,5 @@
 # GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
-Updated December 4, 2026 · v0.18.25 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+Updated December 4, 2026 · v0.18.26 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
 
 ## Quick start
 - Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
@@ -19,12 +19,30 @@ User confirms testing is working: **Prepare Songs → Collection → Expert then
 - GH3 Wii import is via TheGHOST, then verify in Dolphin/Wii. Automated structural checks do NOT guarantee every chart imports or plays. Conservative note-gem limit >3500 blocks unless user opts in to separate reviewed test conversion. Other MIDI SysEx and meter normalization fixes are opt-in.
 
 ## Remaining work and quality gates
-- v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 (review-queue row updates) must pass its own Windows run, and its `GH3ChartStudio-Python-0.18.25` artifact must exist, before it is linked. Check the **new** Windows CI status before claiming success.
+- v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 (cancel, shared review session, parallel inspection) must pass its own Windows run, and its `GH3ChartStudio-Python-0.18.26` artifact must exist, before it is linked. Check the **new** Windows CI status before claiming success.
 - Keep CI passing. Prefer correcting actual issues rather than muting assertions. Check each newly generated artifact before linking. User requires a **direct and verified Python ZIP artifact link for every new version**, not only a link to a run or an unverified installer.
 - Increment the version in `gh3studio/__init__.py`, `pyproject.toml`, `README.md`, `CHANGELOG.md`, `HANDOFF_LATEST.md` on each new version.
 - Retain clean separation between experimental modules/tools and everyday Prepare/Clean workflows. Avoid redundant screens and controls. Respect 1024×700 layouts, large-text accessibility, nested song discovery, and no Orange on Medium. Preserve valid source tempo/timing/chords/sustains as much as possible; verify changes via automated tests and real game.
 - Always update this handoff when making material changes. Do NOT report an unsigned installer as signed; do not promise future builds without verifying CI artifacts.
 
+
+---
+
+# GH3 Chart Studio v0.18.26 — Cancel, shared review session, faster checks (December 4, 2026)
+
+User asked: a cancel option; switching between workspaces without rescanning in the same session; other optimizations.
+
+Findings before the change: both collection panels already had a Cancel button, but only in the toolbar row; a cancelled scan reported partial results as complete; Prepare songs and Clean only each kept separate scans and caches (`scan()` reset the hash cache), so switching meant a new folder search plus re-hashing; changing Prepare's source difficulty or sustain option triggered a full rescan.
+
+Changes:
+- `Window.footer_cancel` beside the progress bar for cancellable jobs; `cancel()` shows "Cancelling…". Scan cancellation is recorded in `scan_metrics['cancelled']` with `inspected`/`folders`; `CleanerPanel.scanned` reports it.
+- `cleaner.discover_charts` + `cleaner.inspect_groups` (ThreadPoolExecutor, up to 4 workers, ordered results, cancel stops unstarted songs) + `scan_charts(groups=..., workers=...)` (old signature still works).
+- `Window.collection_session` shared by both panels: one fingerprint cache for the window (no longer reset per scan; keys still require identical dev/inode/size/mtime/ctime, and `export_cleaned` always rehashes) and completed folder searches per root.
+- Switching tabs: `Window.workspace_changed` defers `adopt_session_collection`; an empty workspace checks the other workspace's collection with the reused folder search. Not applied while busy, so a scan started by a folder drop or Home flow takes precedence. Prepare switches to collection view only when no single song is open.
+- `rescan_bulk` -> `reinspect(fresh=True)`: re-checks the queue without discovery; only user-chosen details/audio (row flags `manual_metadata`/`manual_audio`, set by `recheck`) are passed through, everything else is re-detected as a new scan would.
+- Choosing/dropping a folder still performs a fresh folder search (new songs found).
+
+Tests: `tests/test_session_scan.py` (parallel == serial results, reused discovery does not walk, cancel keeps finished songs in serial and parallel, shared hash cache avoids re-reading audio, tab switch reuses the scan and switching back reruns nothing, Prepare source change keeps a user edit and does not search folders, footer Cancel). No measured speed numbers yet; the scan report now includes `workers` and `discovery_reused`.
 
 ---
 

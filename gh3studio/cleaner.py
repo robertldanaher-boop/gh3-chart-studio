@@ -260,7 +260,12 @@ def safe_export_destination(root,destination):
                 and len(relative.parts)>=2)
 
 
-def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None):
+def discover_charts(root,cancel=lambda:False,scan_metrics=None):
+    """Find chart files under root, grouped by song folder: [(folder, [paths])].
+
+    Separate from inspection so a session can reuse one folder search for both
+    workspaces (Prepare songs and Clean only) and for option changes.
+    """
     root=Path(root).resolve()
     if not root.is_dir():raise ChartError('Choose a song folder or parent directory')
     discovery_start=time.perf_counter()
@@ -288,24 +293,79 @@ def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,
             groups.setdefault(folder,[]).append(p)
             chart_candidates+=1
             if len(groups)>2000:raise ChartError('Over 2,000 song folders; select a smaller directory')
-    discovery_seconds=time.perf_counter()-discovery_start
+    if scan_metrics is not None:
+        scan_metrics.update(discovery_seconds=round(time.perf_counter()-discovery_start,3),directories_visited=visited_directories,
+                            max_depth=deepest_directory,chart_candidates=chart_candidates,discovery_complete=not cancel())
+    return sorted(groups.items())
+
+
+def scan_workers():
+    """Songs inspected at once. Hashing and audio/file reads release the GIL."""
+    return max(1,min(4,os.cpu_count() or 1))
+
+
+def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None):
+    """Inspect each discovered song folder; rows keep discovery order.
+
+    Songs are inspected in parallel (workers, default scan_workers()). Each song
+    is independent: inspect_chart reads its own files and returns a new row; the
+    shared fingerprint cache only maps a file signature to its hash. Cancelling
+    stops songs that have not started; songs already finished are kept, and
+    scan_metrics records cancelled=True with the counts.
+    """
     inspect_start=time.perf_counter()
-    rows=[]
-    for index,(folder,paths) in enumerate(sorted(groups.items()),1):
-        if cancel():break
-        progress(index-1,len(groups),str(folder))
+    groups=list(groups)
+
+    def one(item):
+        folder,paths=item
+        if cancel():return None
         charts=[p for p in paths if p.suffix.lower()=='.chart']
         preferred=[p for p in charts if p.name.lower()=='notes.chart']
         choices=preferred or charts or [p for p in paths if p.name.lower() in ('notes.mid','notes.midi')] or paths
         if len(choices)!=1:
-            rows.append({'path':str(folder),'errors':['Multiple chart candidates; select a chart file for this row'],'warnings':[],'changes':[],'metadata':{},'audio':'','song':None,'hashes':{}})
-            continue
+            return {'path':str(folder),'errors':['Multiple chart candidates; select a chart file for this row'],'warnings':[],'changes':[],'metadata':{},'audio':'','song':None,'hashes':{}}
         row=inspect_chart(choices[0],fingerprint_cache=fingerprint_cache,**(inspect_options or {}))
         if len(paths)>1:row['warnings'].append('Selected '+choices[0].name+'; other chart/MIDI alternatives in this folder were not exported.')
-        rows.append(row)
+        return row
+
+    rows=[];done=0
+    workers=workers or scan_workers()
+    if workers==1 or len(groups)<2:
+        results=(one(item) for item in groups)
+        for (folder,_),row in zip(groups,results):
+            progress(done,len(groups),str(folder))
+            if row is not None:rows.append(row)
+            done+=1
+            if cancel():break
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=workers,thread_name_prefix='gh3-scan') as pool:
+            futures=[pool.submit(one,item) for item in groups]
+            try:
+                for (folder,_),future in zip(groups,futures):
+                    row=future.result()
+                    progress(done,len(groups),str(folder))
+                    if row is not None:rows.append(row)
+                    done+=1
+            finally:
+                for future in futures:future.cancel()
     if scan_metrics is not None:
-        scan_metrics.update(discovery_seconds=round(discovery_seconds,3),inspection_seconds=round(time.perf_counter()-inspect_start,3),songs=len(rows),folders=len(groups),directories_visited=visited_directories,max_depth=deepest_directory,chart_candidates=chart_candidates)
+        scan_metrics.update(inspection_seconds=round(time.perf_counter()-inspect_start,3),songs=len(rows),folders=len(groups),
+                            inspected=len(rows),cancelled=bool(cancel()) or len(rows)<len(groups),workers=workers)
     return rows
+
+
+def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,groups=None,workers=None):
+    """Discover (or reuse `groups` from discover_charts) and inspect a collection."""
+    metrics=scan_metrics if scan_metrics is not None else {}
+    if groups is None:
+        groups=discover_charts(root,cancel,metrics)
+    else:
+        metrics.update(discovery_seconds=0,discovery_reused=True)
+    if cancel():
+        metrics.update(songs=0,folders=len(groups),inspected=0,cancelled=True,inspection_seconds=0)
+        return []
+    return inspect_groups(groups,cancel,progress,inspect_options=inspect_options,fingerprint_cache=fingerprint_cache,scan_metrics=metrics,workers=workers)
 
 
 def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lambda done,total,name:None,skipped=()):

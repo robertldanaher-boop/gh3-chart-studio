@@ -137,7 +137,13 @@ class Window(QMainWindow):
         self.reserve_menu.addAction('Return to essentials',self.hide_reserved)
         self.tabs.currentChanged.connect(self.workspace_changed)
         self.operation_label=QLabel('Ready • Original files stay untouched');self.operation_label.setObjectName('muted');self.operation_label.setWordWrap(True)
-        shell_layout.addWidget(self.operation_label);shell_layout.addWidget(self.progress)
+        shell_layout.addWidget(self.operation_label)
+        # Always-visible Cancel beside the progress bar for any job that can stop early
+        # (scans, re-checks, exports). Panel Cancel buttons remain as well.
+        footer=QHBoxLayout();footer.addWidget(self.progress,1)
+        self.footer_cancel=QPushButton('Cancel');self.footer_cancel.setToolTip('Stop the current operation. Finished songs are kept; nothing already exported is removed.')
+        self.footer_cancel.clicked.connect(self.cancel);self.footer_cancel.hide();footer.addWidget(self.footer_cancel)
+        shell_layout.addLayout(footer)
         self.operation_started=None;self.operation_name='';self.operation_count=None
         self.clock=QTimer(self);self.clock.setInterval(1000);self.clock.timeout.connect(self.refresh_operation_clock);self.clock.start()
         for button in (self.convert_button,self.export_button,self.audio.draft_button,self.audio.export_button,self.playback.orange_button):primary(button)
@@ -161,6 +167,19 @@ class Window(QMainWindow):
         for panel in self.reserved:self.tabs.setTabVisible(self.tabs.indexOf(panel),False)
     def workspace_changed(self,*args):
         if self.tabs.currentWidget() is self.adapt:self.adapt.attach_preview()
+        # Deferred: a scan started right after switching (folder drop, Home flow)
+        # makes the window busy first, so this only applies to plain tab switches.
+        QTimer.singleShot(0,self,self.adopt_session_collection)
+    def adopt_session_collection(self):
+        """Switching to Prepare songs / Clean only after the other one scanned a
+        collection: check the same songs here without searching folders again."""
+        if self.busy():return False
+        current=self.tabs.currentWidget()
+        if current is self.cleaner:return self.cleaner.adopt_session_collection()
+        if current is self.adapt and (self.adapt.mode.currentIndex()==1 or self.song is None):
+            if self.adapt.bulk.rows or not self.cleaner.rows:return False
+            self.adapt.open_bulk();return self.adapt.bulk.adopt_session_collection()
+        return False
     def refresh_operation_clock(self):
         if not self.busy() or self.operation_started is None:return
         import time
@@ -228,6 +247,8 @@ class Window(QMainWindow):
         if hasattr(self,'audio'): self.audio.update_busy(busy,getattr(self,'cancellable',False))
         if hasattr(self,'playback'): self.playback.update_busy(busy,False)
         self.cancel_button.setEnabled(busy and getattr(self,'cancellable',False))
+        if hasattr(self,'footer_cancel'):
+            self.footer_cancel.setVisible(busy and getattr(self,'cancellable',False));self.footer_cancel.setEnabled(True);self.footer_cancel.setText('Cancel')
         if hasattr(self,'welcome'):self.welcome.update_state()
         if hasattr(self,'adapt'):self.adapt.update_state()
         if hasattr(self,'reserve_button'):self.reserve_button.setEnabled(not busy)
@@ -412,7 +433,10 @@ class Window(QMainWindow):
         self.run_job('Writing and reopening both exports…',lambda cancel:export_bundle(self.converted,self.report,destination,self.path),
                      lambda details:self.log_line('Export verified: '+str(destination)+'\n'+ '\n'.join(details['warnings'])))
     def cancel(self):
-        if self.worker and self.cancellable: self.worker.requestInterruption(); self.log_line('Cancellation requested…')
+        if self.worker and self.cancellable:
+            self.worker.requestInterruption(); self.log_line('Cancellation requested…')
+            self.operation_label.setText('Cancelling… finishing the song in progress')
+            if hasattr(self,'footer_cancel'):self.footer_cancel.setEnabled(False);self.footer_cancel.setText('Cancelling…')
     def save_config(self):
         from dataclasses import asdict
         path,_=QFileDialog.getSaveFileName(self,'Save settings','expert-medium.json','JSON (*.json)')

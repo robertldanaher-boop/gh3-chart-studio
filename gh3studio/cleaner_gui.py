@@ -4,14 +4,19 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices,QColor,QBrush
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,QTableWidgetItem,QTextEdit,QCheckBox,QFileDialog,QDialog,QFormLayout,QLineEdit,QDialogButtonBox,QScrollArea,QSplitter,QHeaderView,QComboBox,QTabWidget,QSizePolicy)
-from .cleaner import scan_charts,inspect_chart,export_cleaned
+from .cleaner import scan_charts,discover_charts,inspect_groups,inspect_chart,export_cleaned
 from .song_identity import FIELDS
 from .appearance import primary
 
 
 class CleanerPanel(QWidget):
     def __init__(self,owner,four_fret=False):
-        super().__init__();self.four_fret=four_fret;self.owner=owner;self.rows=[];self.root=None;self.last_output=None;self.song_info_rows=[];self.fingerprint_cache={};self.scan_metrics={}
+        super().__init__();self.four_fret=four_fret;self.owner=owner;self.rows=[];self.root=None;self.last_output=None;self.song_info_rows=[];self.scan_metrics={}
+        # One review session per window: both workspaces share file hashes and folder
+        # searches, so switching between Prepare songs and Clean only, or changing an
+        # option, never repeats work on unchanged files. Export always rehashes.
+        if not hasattr(owner,'collection_session'):owner.collection_session={'hashes':{},'discoveries':{}}
+        self.session=owner.collection_session;self.fingerprint_cache=self.session['hashes']
         from .workspace import StepStrip,heading
         outer=QVBoxLayout(self);outer.setContentsMargins(18,14,18,14);outer.setSpacing(8)
         self.workflow_heading=heading(
@@ -115,7 +120,13 @@ class CleanerPanel(QWidget):
             options.update(medium_source=self.bulk_source.currentText(),preserve_sustains=self.bulk_sustains.isChecked())
         return options
     def rescan_bulk(self,*args):
-        if self.root and not self.owner.busy():self.scan(self.root)
+        """Prepare's source difficulty or sustain option changed: re-check every song
+        in the current queue (same files, kept song details/audio/timing choices)
+        without searching the folder tree again."""
+        if not self.root or self.owner.busy():return
+        if not self.rows:return
+        self.reinspect([(i,row) for i,row in enumerate(self.rows)],'Re-checking all songs for the new Prepare settings (no folder search; unchanged files are not re-read for hashing)…',
+                       'Updated {updated} songs for the new Prepare settings without rescanning the folder: {ready} ready, {remaining} blocked.',fresh=True)
     def refresh_compatibility(self,*args):
         """Re-evaluate only charts affected by a changed compatibility option.
 
@@ -132,9 +143,20 @@ class CleanerPanel(QWidget):
         targets=[(i,row) for i,row in enumerate(self.rows) if affected(row)]
         if not targets:
             self.status.setText('Compatibility options updated. No affected charts need rechecking.');return
+        self.reinspect(targets,f'Rechecking {len(targets)} affected songs only; other scan results remain unchanged.',
+                       'Updated {updated} affected songs without rescanning the collection: {cleared} newly ready, {remaining} still blocked. Review changes and approve before export.',
+                       check_repaired=True)
+    def reinspect(self,targets,start_message,done_message,check_repaired=False,fresh=False):
+        """Re-run inspection for [(index,row)] with current options; update rows in place.
+
+        fresh=True re-detects song details and audio like a new scan, keeping only what
+        the user chose (Edit song details / Choose audio / Choose chart). Otherwise the
+        row's current details and audio are passed through (compatibility refresh).
+        """
         options=self.inspection_options()
         self.approve.setChecked(False)
-        self.status.setText(f'Rechecking {len(targets)} affected songs only; other scan results remain unchanged.')
+        self.status.setText(start_message)
+        targets=[(i,row) for i,row in targets if Path(row['path']).is_file()]  # multi-chart folders keep their row
         def work(cancel):
             updated=[]
             for index,row in targets:
@@ -143,9 +165,15 @@ class CleanerPanel(QWidget):
                 # Keep user-reviewed choices when present, otherwise let inspection
                 # discover the source metadata and recording normally.
                 metadata={k:v for k,v in row['metadata'].items() if k in FIELDS} or None
-                refreshed=inspect_chart(row['path'],audio=row.get('audio') or None,
+                audio=row.get('audio') or None
+                if fresh:
+                    metadata=metadata if row.get('manual_metadata') else None
+                    audio=audio if row.get('manual_audio') else None
+                refreshed=inspect_chart(row['path'],audio=audio,
                                         metadata=metadata,sync_review=row.get('sync_review'),
                                         fingerprint_cache=self.fingerprint_cache,**options)
+                for flag in ('manual_metadata','manual_audio'):
+                    if row.get(flag):refreshed[flag]=True
                 updated.append((index,refreshed))
             return updated
         def ready(updated):
@@ -153,15 +181,17 @@ class CleanerPanel(QWidget):
             self.update_rows(updated)
             # Songs previously blocked were unchecked; include newly repaired ones
             # in the batch so the user can explicitly review and approve them.
-            for index,row in updated:
-                if was_blocked[index] and not row['errors']:
-                    self.table.item(index,0).setCheckState(Qt.Checked)
+            if check_repaired:
+                for index,row in updated:
+                    if was_blocked[index] and not row['errors']:
+                        self.table.item(index,0).setCheckState(Qt.Checked)
             self.selection_changed()
             cleared=sum(was_blocked[i] and not row['errors'] for i,row in updated)
             remaining=sum(bool(row['errors']) for _,row in updated)
-            self.status.setText(f'Updated {len(updated)} affected songs without rescanning the collection: '
-                                f'{cleared} newly ready, {remaining} still blocked. Review changes and approve before export.')
-        self.owner.run_job('Updating affected chart compatibility…',work,ready,True)
+            message=done_message.format(updated=len(updated),cleared=cleared,remaining=remaining,ready=sum(not r['errors'] for _,r in updated))
+            if len(updated)<len(targets):message=f'Cancelled after {len(updated)} of {len(targets)} songs; the rest keep their previous results. '+message
+            self.status.setText(message)
+        self.owner.run_job('Re-checking songs…',work,ready,True)
 
     def filter_rows(self,*args):
         query=self.search.text().casefold().strip();mode=self.filter.currentIndex()
@@ -192,21 +222,52 @@ class CleanerPanel(QWidget):
         category='GH3 Four Fret Output' if self.four_fret else 'GH3 Cleaned Output'
         return (self.root/category/self.root.name if self.root.name.casefold()=='desktop' else self.root.parent/category/self.root.name)
 
+    def adopt_session_collection(self):
+        """Opening this workspace with an empty queue: if the other workspace already
+        scanned a collection this session, check the same songs here without
+        searching the folder again. Returns True when a check was started."""
+        if self.rows or self.owner.busy():return False
+        other=getattr(self.owner,'cleaner' if self.four_fret else 'adapt',None)
+        other=getattr(other,'bulk',other)
+        root=getattr(other,'root',None)
+        if root is None or not getattr(other,'rows',None) or str(root) not in self.session['discoveries']:return False
+        self.scan(root,reuse_discovery=True);return True
     def browse(self):
         path=QFileDialog.getExistingDirectory(self,'Choose a song folder or parent directory')
         if path:self.scan(path)
-    def scan(self,path):
+    def scan(self,path,reuse_discovery=False):
         if self.owner.busy():return
         self.owner.goal='orange' if self.four_fret else 'clean'
         # A new batch starts with no leftover search text or status filter hiding its songs.
         self.search.blockSignals(True);self.search.clear();self.search.blockSignals(False)
         self.filter.blockSignals(True);self.filter.setCurrentIndex(0);self.filter.blockSignals(False)
         self.detail_tabs.setCurrentWidget(self.details)
-        self.root=Path(path).resolve();self.fingerprint_cache={};self.scan_metrics={};self.source_label.setText(self.root.name or str(self.root));self.source_label.setToolTip(str(self.root));self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
-        options=self.inspection_options()
-        self.owner.run_job('Scanning charts and preparing cleanup review…',lambda cancel:scan_charts(self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=self.scan_metrics),self.scanned,True)
-    def scanned(self,rows):
+        self.root=Path(path).resolve();self.scan_metrics={};self.source_label.setText(self.root.name or str(self.root));self.source_label.setToolTip(str(self.root));self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
+        options=self.inspection_options();root=self.root;metrics=self.scan_metrics
+        reused=self.session['discoveries'].get(str(root)) if reuse_discovery else None
+        def work(cancel):
+            emit=lambda done,total,name:self.owner.worker.progress.emit(done,total,name)
+            if reused is not None:
+                groups,found=reused;metrics.update(found,discovery_seconds=0,discovery_reused=True)
+            else:
+                groups=discover_charts(root,cancel,metrics)
+            rows=[] if cancel() else inspect_groups(groups,cancel,emit,inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=metrics)
+            if cancel():metrics['cancelled']=True
+            return rows,groups
+        label=('Checking songs from this session\'s folder search…' if reused is not None else 'Scanning charts and preparing cleanup review…')
+        self.owner.run_job(label,work,self.scanned,True)
+    def scanned(self,result):
+        rows,groups=result if isinstance(result,tuple) else (result,None)
+        if groups is not None and self.scan_metrics.get('discovery_complete',self.scan_metrics.get('discovery_reused',False)):
+            found={k:self.scan_metrics[k] for k in ('directories_visited','max_depth','chart_candidates') if k in self.scan_metrics}
+            self.session['discoveries'][str(self.root)]=(groups,found)
         self.rows=rows;self.render();self.steps.set_step(1)
+        if self.scan_metrics.get('cancelled'):
+            total=self.scan_metrics.get('folders',0)
+            self.status.setText(f'Scan cancelled: {len(rows)} of {total} song folders checked; those are listed. '
+                                'Choose the folder again to scan everything.' if total else
+                                'Scan cancelled before any songs were checked. Choose the folder again to scan.')
+            return
         if not rows:
             self.status.setText('No .chart or .mid files found under this folder, including its subfolders. '
                                 f'Searched {self.scan_metrics.get("directories_visited",0)} directories to depth '
@@ -215,7 +276,8 @@ class CleanerPanel(QWidget):
             self.status.setText(f'{len(rows)} song folders found recursively across {self.scan_metrics.get("directories_visited",0)} directories '
                                 f'(deepest: {self.scan_metrics.get("max_depth",0)} levels); '
                                 f'{sum(not r["errors"] for r in rows)} ready. '
-                                f'Scan: {self.scan_metrics.get("discovery_seconds",0):g}s discovery + '
+                                +('Folder search reused from this session; ' if self.scan_metrics.get('discovery_reused') else
+                                  f'Scan: {self.scan_metrics.get("discovery_seconds",0):g}s discovery + ')+
                                 f'{self.scan_metrics.get("inspection_seconds",0):g}s inspection. Select a song to review.')
     @staticmethod
     def row_values(row):
@@ -310,7 +372,9 @@ class CleanerPanel(QWidget):
         self.details.setPlainText('\n'.join(lines))
     def recheck(self,index,**overrides):
         if self.owner.busy():return
-        row=self.rows[index];path=overrides.pop('path',row['path']);audio=overrides.pop('audio',row['audio'] or None);metadata=overrides.pop('metadata',{k:v for k,v in row['metadata'].items() if k in FIELDS})
+        row=self.rows[index]
+        manual={'manual_metadata':'metadata' in overrides or bool(row.get('manual_metadata')),'manual_audio':'audio' in overrides or bool(row.get('manual_audio'))}
+        path=overrides.pop('path',row['path']);audio=overrides.pop('audio',row['audio'] or None);metadata=overrides.pop('metadata',{k:v for k,v in row['metadata'].items() if k in FIELDS})
         sync_review=overrides.pop('sync_review',row.get('sync_review'))
         self.approve.setChecked(False)
         if metadata is not None:
@@ -319,6 +383,7 @@ class CleanerPanel(QWidget):
             self.table.item(index,2).setText(row['metadata'].get('Artist',''))
             self.show_details()
         def ready(value):
+            value.update({k:True for k,v in manual.items() if v})
             self.update_rows([(index,value)]);self.table.selectRow(index);self.show_details()
             self.status.setText('Edits retained in this review. '+('Chart still needs correction: '+ '; '.join(value['errors']) if value['errors'] else 'Ready for review and export.')+' Export writes these edits to a new folder; originals stay unchanged.')
         options=self.inspection_options()
