@@ -435,13 +435,31 @@ def _cache_entries_for(folder,cache):
     return {key:value for key,value in (cache or {}).items() if key.casefold().startswith(prefix)}
 
 
+def _worker_executable():
+    """Windowless interpreter for scan worker processes on Windows, or None.
+
+    Workers must not open console windows, so pythonw.exe is used. In a virtual
+    environment (START_WINDOWS.cmd runs the app from .venv), .venv\\Scripts\\
+    python.exe and pythonw.exe only redirect to the real interpreter, and
+    multiprocessing cannot start workers through a redirector (CPython
+    bpo-35797). It works around that only for its default executable, so the
+    real interpreter's pythonw.exe is used instead. Spawned workers receive the
+    app's sys.path, so packages installed in the venv still import.
+    """
+    if os.name!='nt':return None
+    import sys
+    current=Path(sys.executable)
+    base=Path(getattr(sys,'_base_executable',None) or sys.executable)
+    in_venv=os.path.normcase(str(current))!=os.path.normcase(str(base))
+    windowless=(base if in_venv else current).with_name('pythonw.exe')
+    return windowless if windowless.is_file() else None
+
+
 def _worker_context():
-    import multiprocessing,sys
+    import multiprocessing
     context=multiprocessing.get_context('spawn')
-    if os.name=='nt':
-        # pythonw.exe: worker processes must not open console windows.
-        windowless=Path(sys.executable).with_name('pythonw.exe')
-        if windowless.is_file():context.set_executable(str(windowless))
+    executable=_worker_executable()
+    if executable:context.set_executable(str(executable))
     return context
 
 

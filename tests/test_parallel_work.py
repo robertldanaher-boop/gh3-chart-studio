@@ -105,3 +105,21 @@ def test_keep_audio_checkbox_defaults_on_in_both_workspaces(app):
         assert panel.keep_audio.isChecked()
         assert panel.inspection_options()['keep_original_audio'] is True
     w.close(); app.processEvents()
+
+
+def test_worker_uses_real_pythonw_not_venv_redirector(tmp_path, monkeypatch):
+    """0.18.30: from a venv, workers start from the real interpreter's pythonw.exe."""
+    import sys
+    base, venv = tmp_path / 'Python311', tmp_path / '.venv' / 'Scripts'
+    for folder in (base, venv):
+        folder.mkdir(parents=True)
+        for name in ('python.exe', 'pythonw.exe'):
+            (folder / name).write_bytes(b'')
+    monkeypatch.setattr(cleaner.os, 'name', 'nt')
+    monkeypatch.setattr(sys, 'executable', str(venv / 'python.exe'))
+    monkeypatch.setattr(sys, '_base_executable', str(base / 'python.exe'), raising=False)
+    assert cleaner._worker_executable() == base / 'pythonw.exe'
+    monkeypatch.setattr(sys, 'executable', str(base / 'python.exe'))   # not in a venv
+    assert cleaner._worker_executable() == base / 'pythonw.exe'
+    (base / 'pythonw.exe').unlink()                                    # no windowless build: default
+    assert cleaner._worker_executable() is None

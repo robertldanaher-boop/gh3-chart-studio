@@ -347,7 +347,9 @@ class CleanerPanel(QWidget):
                                 +('Folder search reused from this session; ' if self.scan_metrics.get('discovery_reused') else
                                   f'Scan: {self.scan_metrics.get("discovery_seconds",0):g}s discovery + ')+
                                 f'{self.scan_metrics.get("inspection_seconds",0):g}s inspection '
-                                f'({self.scan_metrics.get("workers",1)} songs at once using {self.scan_metrics.get("parallel","threads")}). Select a song to review.')
+                                f'({self.scan_metrics.get("workers",1)} songs at once using {self.scan_metrics.get("parallel","threads")}'
+                                +(f'; multi-core scanning unavailable: {self.scan_metrics["process_fallback"]}' if self.scan_metrics.get('process_fallback') else '')
+                                +'). Select a song to review.')
     @staticmethod
     def row_values(row):
         """Song, artist, status and source text shown for one queue row."""

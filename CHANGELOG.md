@@ -1,3 +1,9 @@
+# 0.18.30 — Multi-core scanning now works when started from START_WINDOWS.cmd
+
+- **Root cause of the 0.18.29 test failure.** The app runs from its `.venv`, whose `pythonw.exe` only redirects to the real Python. Python's multiprocessing can't start workers through that redirector (CPython bpo-35797), so scan workers died and every scan quietly used threads instead of several CPU cores. Workers now start from the real Python's `pythonw.exe` (still no console windows).
+- Windows CI now also runs the multi-core tests from a virtual environment and requires real worker processes there; that step reproduced the failure before this fix.
+- If multi-core scanning is ever unavailable, the scan status line now says why.
+
 # 0.18.29 — Windows startup tolerates documented process-scan fallback
 
 - Fixes user-reported startup test failure on Windows Python 3.11.9: `test_process_inspection_matches_threads_and_shares_hashes` expected `parallel=processes` unconditionally even when the application correctly fell back to threads after a process-start failure.
