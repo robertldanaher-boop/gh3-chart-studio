@@ -183,6 +183,12 @@ class CleanerPanel(QWidget):
         for i,row in enumerate(self.rows):self.table.item(i,0).setCheckState(Qt.Checked if checked and (not ready_only or not row['errors']) else Qt.Unchecked)
         self.table.blockSignals(False);self.approve.setChecked(False);self.selection_changed()
         self.status.setText('Selection updated. Blocked songs cannot export; their reasons will be recorded in the results. Review changes, approve the reviewed changes, then export.' if checked else 'Selection cleared.')
+    def default_export_destination(self):
+        """One collection folder per selected source; never merge separate packs."""
+        if self.root is None:return None
+        category='GH3 Four Fret Output' if self.four_fret else 'GH3 Cleaned Output'
+        return self.root.parent/category/self.root.name
+
     def browse(self):
         path=QFileDialog.getExistingDirectory(self,'Choose a song folder or parent directory')
         if path:self.scan(path)
@@ -193,7 +199,7 @@ class CleanerPanel(QWidget):
         self.search.blockSignals(True);self.search.clear();self.search.blockSignals(False)
         self.filter.blockSignals(True);self.filter.setCurrentIndex(0);self.filter.blockSignals(False)
         self.detail_tabs.setCurrentWidget(self.details)
-        self.root=Path(path).resolve();self.fingerprint_cache={};self.scan_metrics={};self.source_label.setText(self.root.name or str(self.root));self.source_label.setToolTip(str(self.root));self.steps.set_step(0);self.output_path.setText(str(self.root.parent/('GH3 Four Fret Output' if self.four_fret else 'GH3 Cleaned Output')));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
+        self.root=Path(path).resolve();self.fingerprint_cache={};self.scan_metrics={};self.source_label.setText(self.root.name or str(self.root));self.source_label.setToolTip(str(self.root));self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
         options=self.inspection_options()
         self.owner.run_job('Scanning charts and preparing cleanup review…',lambda cancel:scan_charts(self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=self.scan_metrics),self.scanned,True)
     def scanned(self,rows):
@@ -384,7 +390,7 @@ class CleanerPanel(QWidget):
         blocked=[row for row in candidates if row['errors'] or row['song'] is None]
         if blocked:
             self.show_blocked(blocked,len(candidates)-len(blocked));return
-        destination=self.root.parent/'GH3 Compatibility Test v0.18.19'
+        destination=self.root.parent/'GH3 Compatibility Test v0.18.20'/self.root.name
         self.export_to(destination,selected_rows=candidates)
 
     def export_to(self,path,skip_blocked=False,selected_rows=None):

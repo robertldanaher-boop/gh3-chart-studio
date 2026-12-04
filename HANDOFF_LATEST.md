@@ -1,3 +1,16 @@
+# GH3 Chart Studio v0.18.20 — Export folder naming handoff (December 4, 2026)
+
+The user requests the **export folder be named for the parent source collection**, e.g. `Puppetz 1`, instead of putting every individual song from multiple packs in a single shared output directory. Implemented automatically for default exports:
+
+- Source `C:/Users/BobD/Desktop/Puppetz 1/Tier 1/Artist - Song/notes.mid`, user selects `C:/Users/BobD/Desktop/Puppetz 1`.
+- Default `C:/Users/BobD/Desktop/GH3 Cleaned Output/Puppetz 1/Artist - Song/notes.chart + song.ogg + song.ini`.
+- Four-fret default `GH3 Four Fret Output/Puppetz 1/...`; separate reviewed test export `GH3 Compatibility Test v0.18.20/Puppetz 1/...`.
+- Retain per-song folders for TheGHOST, do not flatten them. User can still override destination manually using output chooser.
+- Regression `test_collection_exports_are_nested_under_parent_pack_name` checks first pack's exported song, second pack's separate default, and custom output paths.
+- v0.18.19 high-note-count review and exact metadata correction are retained; TheGHOST/Dolphin real-game testing still required. GitHub source branch `fix/reviewed-sysex-odd-meter-cleanup`, PR #2. Before promising EXE verify Windows Actions success and actual artifact existence. Match tag/version for release assets. Every code change must bump runtime, pyproject, README, changelog and handoff.
+
+---
+
 # GH3 Chart Studio — v0.18.19 handoff (December 4, 2026)
 
 Active GitHub branch `fix/reviewed-sysex-odd-meter-cleanup`, draft PR #2. User accepted next recommendations based on `cleanup(1).log`: 49-song Puppetz Hero 2 - Xtreme pack exported 45, four blocked due to >~3500 GH3 Wii fret gems (Metallica Mercyful Fate, The Outlaws Green Grass and High Tides, Iced Earth Travel in Stygian, Rhapsody Gargoyles Angels of Darkness); also some reversed song/artist metadata and irretrievably garbled replacement characters. First Facelift Pack 1 exported 35/35 successfully. These results were user-supplied and **do not prove Dolphin gameplay**.

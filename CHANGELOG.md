@@ -1,3 +1,10 @@
+# 0.18.20 — Organize exports by source collection folder
+
+- Default cleaned export destination is now `<source parent>/GH3 Cleaned Output/<source folder name>/`, not a shared flat `GH3 Cleaned Output` folder. For example, scanning `Puppetz 1` creates `GH3 Cleaned Output/Puppetz 1/<artist - song>/notes.chart`.
+- Default four-fret export similarly uses `GH3 Four Fret Output/<source folder name>/`. Isolated compatibility test export uses `GH3 Compatibility Test v0.18.20/<source folder name>/`.
+- Existing songs remain organized inside their own import folders (TheGHOST requires each song's notes.chart, song.ogg and song.ini together). The source songs remain unchanged. Explicit user-selected output paths are honored, with no forced renaming.
+- Added GUI regression for two distinct parent song collections and normal export contents; verify Windows CI before offering installer.
+
 # 0.18.19 — Reviewed Wii note-density test conversion and metadata validation
 
 - Added a default-OFF **Allow reviewed high-note-count Wii test conversion** option. Scans now flag guitar difficulties exceeding 3,500 fret gems; when explicitly enabled, the program creates an altered working copy capped at 3,400 gems and records before/after counts. Whole simultaneous chords are retained or removed together, original note ticks/BPM and audio stay unchanged, and orphaned forced-note markers are removed. Gameplay density and Star Power coverage WILL change; review in TheGHOST and Dolphin before acceptance.

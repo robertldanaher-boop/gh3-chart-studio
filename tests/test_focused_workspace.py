@@ -58,6 +58,30 @@ def test_guided_medium_preserves_sustain_and_compares_exact_source(tmp_path,app)
     w.close()
 
 
+def test_collection_exports_are_nested_under_parent_pack_name(tmp_path,app):
+    pack=tmp_path/'Puppetz 1'
+    fixture(pack/'Tier 1'/'Artist - Song')
+    w=Window()
+    w.start_guided('clean',pack);wait(w)
+    panel=w.cleaner
+    expected=tmp_path/'GH3 Cleaned Output'/'Puppetz 1'
+    assert Path(panel.output_path.text())==expected
+    assert panel.default_export_destination()==expected
+    panel.approve.setChecked(True)
+    panel.export_button.click();wait(w)
+    assert (expected/'Artist - Song †'/'notes.chart').exists()
+    assert (expected/'cleanup_summary.json').exists()
+    # Choosing another pack doesn't co-mingle the two sets of exports.
+    second=tmp_path/'Puppetz 2'
+    fixture(second/'Bonus Songs'/'Artist - Song')
+    panel.scan(second);wait(w)
+    assert Path(panel.output_path.text())==tmp_path/'GH3 Cleaned Output'/'Puppetz 2'
+    assert (expected/'Artist - Song †'/'notes.chart').exists()
+    panel.output_path.setText(str(tmp_path/'Custom Export'))
+    assert Path(panel.output_path.text())==tmp_path/'Custom Export'
+    w.close()
+
+
 def test_cleaner_filter_full_queue_selection_and_failed_log_access(tmp_path,app):
     good=fixture(tmp_path/'songs'/'good');bad=fixture(tmp_path/'songs'/'bad');bad.write_text('broken',encoding='utf-8')
     w=Window();w.start_guided('clean',tmp_path/'songs');wait(w);panel=w.cleaner
