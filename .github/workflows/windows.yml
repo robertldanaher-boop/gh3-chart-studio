@@ -36,6 +36,21 @@ jobs:
           PYTHONUNBUFFERED: '1'
         run: python -m pytest -v --tb=short -o faulthandler_timeout=120
 
+      # START_WINDOWS.cmd runs the app from a .venv, where Scripts\python.exe and
+      # pythonw.exe are redirectors to the real interpreter. Multi-core scanning
+      # starts worker processes, so check it from a venv the way users run it,
+      # and require that processes really start there (no silent thread fallback).
+      - name: Multi-core scan tests from a virtual environment
+        env:
+          QT_QPA_PLATFORM: offscreen
+          GH3_NO_UPDATE_CHECK: '1'
+          GH3_REQUIRE_PROCESSES: '1'
+          PYTHONUNBUFFERED: '1'
+        run: |
+          python -m venv --system-site-packages .venv-ci
+          .venv-ci\Scripts\python.exe -c "import sys; print(sys.executable, sys._base_executable)"
+          .venv-ci\Scripts\python.exe -m pytest -v --tb=short -o faulthandler_timeout=120 -p no:cacheprovider tests/test_parallel_work.py tests/test_session_scan.py tests/test_sources_duplicates.py
+
       - name: Read version
         id: version
         shell: pwsh

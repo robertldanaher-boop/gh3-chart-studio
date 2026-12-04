@@ -1,4 +1,5 @@
 """0.18.29: multi-core scanning, parallel export, timing, keep original audio."""
+import os
 import re
 import time
 from pathlib import Path
@@ -29,6 +30,8 @@ def test_process_inspection_matches_threads_and_shares_hashes(tmp_path):
     cache, metrics = {}, {}
     processed = inspect_groups(groups, processes=True, workers=2, fingerprint_cache=cache, scan_metrics=metrics)
     assert comparable(processed) == comparable(threaded)
+    if os.environ.get('GH3_REQUIRE_PROCESSES') == '1':          # CI venv step: processes must really start
+        assert 'process_fallback' not in metrics, metrics.get('process_fallback')
     if metrics['parallel'] == 'processes':
         assert metrics['workers'] == 2 and 'process_fallback' not in metrics
     else:
