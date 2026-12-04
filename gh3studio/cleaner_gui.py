@@ -14,14 +14,18 @@ class CleanerPanel(QWidget):
         super().__init__();self.four_fret=four_fret;self.owner=owner;self.rows=[];self.root=None;self.last_output=None;self.song_info_rows=[];self.fingerprint_cache={};self.scan_metrics={}
         from .workspace import StepStrip,heading
         outer=QVBoxLayout(self);outer.setContentsMargins(18,14,18,14);outer.setSpacing(8)
-        outer.addWidget(heading('Prepare your collection.' if four_fret else 'Clean existing difficulties.',
-            'Medium: 4 frets · Easy: 3 frets · All difficulties cleaned.' if four_fret else 'Repair compatibility without generating new difficulty tracks.'))
+        self.workflow_heading=heading(
+            'PREPARE SONGS — Create challenging Medium + Easy' if four_fret
+            else 'CLEAN ONLY — Keep existing difficulties',
+            'Automatically rebuilds Medium from Expert/Hard, builds Easy and cleans all guitar difficulties. Changes only exported copies.' if four_fret
+            else 'Cleans GH3 Wii compatibility without generating new Medium or Easy note patterns. Original files remain untouched.')
+        outer.addWidget(self.workflow_heading)
         self.bulk_source=QComboBox();self.bulk_source.addItems(['Expert then Hard','Expert','Hard'])
         self.bulk_sustains=QCheckBox('Preserve Orange sustains on four frets');self.bulk_sustains.setChecked(True)
         if four_fret:
             # Hidden stacked pages also contribute their minimum width to the window.
             # Keep this explanation wrappable with Windows fonts and larger text.
-            self.bulk_source_hint=QLabel('Build Medium + Easy from (changing this rescans)')
+            self.bulk_source_hint=QLabel('Automatic Medium + Easy generation — source difficulty (changing this rescans)')
             self.bulk_source_hint.setObjectName('bulkSourceHint');self.bulk_source_hint.setWordWrap(True)
             # A wrapped label must not shrink below its height-for-width hint.
             self.bulk_source_hint.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Minimum)

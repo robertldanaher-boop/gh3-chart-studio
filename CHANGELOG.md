@@ -1,3 +1,10 @@
+# 0.18.23 — Distinguish Prepare Songs and Clean Only
+
+- Home now presents two equally visible choice cards, clearly differentiating automatic four-fret Medium/three-fret Easy creation from compatibility cleaning without new difficulty patterns.
+- Prepare collection view explicitly identifies automatic Medium + Easy generation, the Expert/Hard source selector, and replacement only in exported copies.
+- Clean Only collection heading explicitly states it retains existing difficulties; both workflows continue to share the underlying reliable scan/review/export implementation.
+- Regression tests assert Home choices lead to distinct panels with mode-specific headings and source controls. No chart conversion or output logic changed.
+
 # 0.18.22 — Correct output destination when Desktop is scanned
 
 - When the selected source collection itself is Desktop, cleaned output now defaults to `Desktop/GH3 Cleaned Output/Desktop/` instead of incorrectly using `<user profile>/GH3 Cleaned Output/Desktop/`. A collection selected *inside* Desktop still defaults to `Desktop/GH3 Cleaned Output/<collection>/`.

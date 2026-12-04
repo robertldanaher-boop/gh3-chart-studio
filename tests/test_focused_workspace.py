@@ -2,7 +2,7 @@
 from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt,QPoint
-from PySide6.QtWidgets import QFileDialog,QDialogButtonBox
+from PySide6.QtWidgets import QFileDialog,QDialogButtonBox,QLabel
 from gh3studio.gui import Window
 from gh3studio.chartio import read_chart,write_chart
 from gh3studio.model import Song,Note
@@ -14,7 +14,14 @@ def test_home_only_offers_essential_goals_and_reserve_is_reversible(app):
     w=Window();w.show();app.processEvents()
     assert set(w.welcome.actions)=={'clean','orange'}
     assert [w.tabs.tabText(i) for i in range(w.tabs.count()) if w.tabs.isTabVisible(i)]==['Home','Prepare songs','Clean only']
+    w.welcome.actions['orange'].click();assert w.tabs.currentWidget() is w.adapt
+    assert 'Prepare songs' in w.welcome.actions['orange'].text()
+    assert 'Automatic Medium + Easy' in w.adapt.bulk.bulk_source_hint.text()
+    assert 'PREPARE SONGS' in w.adapt.bulk.workflow_heading.findChildren(QLabel)[0].text()
     w.welcome.actions['clean'].click();assert w.tabs.currentWidget() is w.cleaner
+    assert 'Clean only' in w.welcome.actions['clean'].text()
+    assert 'CLEAN ONLY' in w.cleaner.workflow_heading.findChildren(QLabel)[0].text()
+    assert w.adapt.bulk.four_fret and not w.cleaner.four_fret
     w.open_reserved(w.library);assert w.tabs.currentWidget() is w.library and w.tabs.isTabVisible(w.tabs.indexOf(w.library))
     w.hide_reserved();assert w.tabs.currentWidget() is w.welcome
     assert all(not w.tabs.isTabVisible(w.tabs.indexOf(p)) for p in w.reserved)

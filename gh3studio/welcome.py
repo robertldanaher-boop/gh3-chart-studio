@@ -59,14 +59,14 @@ class WelcomePanel(QWidget):
         layout.addWidget(FretMotif())
         cards=QHBoxLayout();cards.setSpacing(16);layout.addLayout(cards)
         for key,number,title,description,steps,action in [
-            ('orange','01','Prepare songs for GH3 Wii','Create challenging four-fret Medium and three-fret Easy from Expert or Hard. Clean all difficulties and export chart, audio and metadata together.','Choose songs → Review → Export · One song or a collection','Prepare my songs')]:
+            ('orange','01','PREPARE SONGS · Create difficulties','Automatically build a challenging four-fret Medium and three-fret Easy from Expert or Hard, then clean all difficulties. Choose this to change the playable charts.','Creates/replaces Medium + Easy in exported copies','Prepare songs →'),
+            ('clean','02','CLEAN ONLY · Keep difficulties','Repair GH3 Wii compatibility and export existing difficulty charts without generating new Medium or Easy note patterns.','Keeps authored difficulty choices; repairs compatibility only','Clean only →')]:
             card=QFrame();card.setObjectName('card');col=QVBoxLayout(card);col.setContentsMargins(22,18,22,20);col.setSpacing(12)
             num=QLabel(number);num.setObjectName('cardNumber');col.addWidget(num)
             label=QLabel(title);label.setObjectName('cardTitle');label.setWordWrap(True);col.addWidget(label)
             label=QLabel(description);label.setObjectName('cardBody');label.setWordWrap(True);col.addWidget(label)
             col.addStretch();label=QLabel(steps);label.setWordWrap(True);label.setObjectName('muted');col.addWidget(label)
             button=QPushButton(action);primary(button);button.clicked.connect(lambda checked=False,g=key:owner.enter_workspace(g));col.addWidget(button);self.actions[key]=button;cards.addWidget(card,1)
-        clean=QPushButton('Clean only — keep existing difficulties');clean.clicked.connect(lambda:owner.enter_workspace('clean'));layout.addWidget(clean);self.actions['clean']=clean
         row=QHBoxLayout();layout.addLayout(row)
         self.resume=QPushButton('Continue current work');self.resume.clicked.connect(owner.resume_workflow);row.addWidget(self.resume);row.addStretch()
         self.current=QLabel('Choose Prepare my songs, then select a chart or a collection folder.');self.current.setObjectName('muted');self.current.setWordWrap(True);layout.addWidget(self.current)

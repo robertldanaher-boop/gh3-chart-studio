@@ -1,3 +1,11 @@
+# GH3 Chart Studio v0.18.23 — Distinct Home workflow choices (December 4, 2026)
+
+User found Prepare Songs and Clean Only looked alike; wanted a clear distinction and confirmation challenging Medium generation is automatic. Both reuse CleanerPanel but with different four_fret configuration. Updated Home to show two equally prominent side-by-side cards: Prepare automatically generates Medium from Expert/Hard (default Expert then Hard) and Easy, cleans all four; Clean Only repairs compatibility, does NOT regenerate difficulty patterns. Changed mode heading and source selector label. Tests in `tests/test_focused_workspace.py` enforce correct routing and headings. Source songs never overwritten; outputs use separate collection folders, with v0.18.22 Desktop-root fix preserved.
+
+Version 0.18.23. Python source ZIP via `START_WINDOWS.cmd` is preferred due to unsigned Windows EXE Chrome warning; existing EXE remains optional/unsigned. Must verify new Windows Actions workflow success and GH3ChartStudio-Python-0.18.23 artifact before posting download URL. Continue with user-requested direct verified download links.
+
+---
+
 # GH3 Chart Studio v0.18.22 — Desktop output folder correction (December 4, 2026)
 
 The user selected `C:\\Users\\BobD\\Desktop` as the scan root, and found exports mistakenly in `C:\\Users\\BobD\\GH3 Cleaned Output\\Desktop`. They expected a visible output folder **on the Desktop**. Root cause: v0.18.20 default `root.parent / 'GH3 Cleaned Output' / root.name` assumes root is a named collection subfolder; for Desktop as root, root.parent is the home directory.
