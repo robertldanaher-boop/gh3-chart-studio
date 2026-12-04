@@ -472,7 +472,12 @@ class Window(QMainWindow):
         if not self.busy() and event.mimeData().hasUrls(): event.acceptProposedAction()
     def dropEvent(self,event):
         paths=[u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
-        if len(paths)!=1: self.log_line('Drop one chart file or one parent folder containing your songs.'); return
+        if len(paths)>1 and all(Path(p).is_dir() for p in paths) and self.tabs.currentWidget() is not self.library:
+            # Several song sources at once: scan them all (each with its subfolders).
+            if self.tabs.currentWidget() in (self.welcome,self.adapt):self.start_medium_collection(paths)
+            else:self.start_guided('clean',paths)
+            event.acceptProposedAction(); return
+        if len(paths)!=1: self.log_line('Drop one chart file, or one or more song folders.'); return
         if Path(paths[0]).is_dir():
             if self.tabs.currentWidget() is self.library:self.library.scan(paths[0])
             elif self.tabs.currentWidget() in (self.welcome,self.adapt):self.start_medium_collection(paths[0])

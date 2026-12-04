@@ -74,6 +74,18 @@ def rewrite_meters_as_quarters(song, *, neutralize_odd_meters=False):
     return (changes if not unresolved else []),unresolved
 
 
+def audio_plan(row,keep_original_audio=True):
+    """What export will do with this song's audio, and why: ('copy'|'encode', reason)."""
+    fmt=row.get('audio_format','')
+    if not fmt:return 'none','no recording selected yet'
+    if row.get('audio_stems'):return 'encode','several instrument tracks are mixed into one song.ogg'
+    if row.get('synchronization',{}).get('audio_padding_frames',0):return 'encode','silence is added at the start to keep the chart in sync'
+    if fmt!='OGG/VORBIS':return 'encode',f'the recording is {fmt.replace("/"," ")}, and GH3 needs Ogg Vorbis'
+    if keep_original_audio:return 'copy','already Ogg Vorbis; copied byte-for-byte (tags left as they are)'
+    if planned_song_info_changes(row,row.get('metadata',{}),False):return 'encode','"Keep original song audio" is off, so tags are rewritten'
+    return 'copy','already Ogg Vorbis with matching tags; copied byte-for-byte'
+
+
 def planned_song_info_changes(row,metadata,keep_original_audio=False):
     """Audio-tag edits export_ogg will make, shown at scan time for review.
 
@@ -311,6 +323,79 @@ def discover_charts(root,cancel=lambda:False,scan_metrics=None):
     return sorted(groups.items())
 
 
+def normalize_source_roots(paths):
+    """Resolve a list of source folders: existing directories only, no repeats,
+    and a folder inside another selected folder is dropped (its songs are found
+    when the outer folder is searched). Order follows the user's selection."""
+    roots=[]
+    for path in (paths if isinstance(paths,(list,tuple)) else [paths]):
+        root=Path(path).resolve()
+        if not root.is_dir():raise ChartError(f'Not a folder: {root}')
+        if root not in roots:roots.append(root)
+    return [root for root in roots if not any(other!=root and root.is_relative_to(other) for other in roots)]
+
+
+def _normalized_text(value):
+    import re
+    return ' '.join(re.sub(r'[^0-9a-z]+',' ',str(value or '').casefold()).split())
+
+
+def mark_duplicates(rows):
+    """Flag later copies of a song so only one is exported by default.
+
+    Two rows are the same song when their source files are byte-identical (same
+    chart and audio hashes) or when artist and title match after ignoring case,
+    spacing and punctuation. In each group the kept row is the first one that is
+    ready to export, otherwise the first one, in queue (source) order. Others get
+    row['duplicate_of'] = {'path', 'reason'}. Returns indexes whose flag changed.
+    """
+    parent=list(range(len(rows)))
+    def find(i):
+        while parent[i]!=i:parent[i]=parent[parent[i]];i=parent[i]
+        return i
+    def join(a,b):parent[find(b)]=find(a)
+    by_content={};by_title={}
+    for i,row in enumerate(rows):
+        content=tuple(sorted(row.get('hashes',{}).values()))
+        if content:
+            if content in by_content:join(by_content[content],i)
+            else:by_content[content]=i
+        meta=row.get('metadata') or {}
+        title,artist=_normalized_text(meta.get('Name')),_normalized_text(meta.get('Artist'))
+        if title and artist:
+            key=(artist,title)
+            if key in by_title:join(by_title[key],i)
+            else:by_title[key]=i
+    groups={}
+    for i in range(len(rows)):groups.setdefault(find(i),[]).append(i)
+    changed=[]
+    for members in groups.values():
+        keeper=next((i for i in members if not rows[i].get('errors')),members[0])
+        for i in members:
+            before=rows[i].get('duplicate_of')
+            if i==keeper:
+                rows[i].pop('duplicate_of',None)
+            else:
+                content=tuple(sorted(rows[i].get('hashes',{}).values()))
+                same_files=bool(content) and any(content==tuple(sorted(rows[j].get('hashes',{}).values())) for j in members if j!=i)
+                rows[i]['duplicate_of']={'path':rows[keeper]['path'],'reason':'identical files' if same_files else 'same artist and title'}
+            if before!=rows[i].get('duplicate_of'):changed.append(i)
+    return sorted(changed)
+
+
+def export_destinations(roots,base,single_root_uses_base=True):
+    """Output folder per source root. One root: base itself (unchanged behavior).
+    Several: base/<source folder name>, with (2), (3) if two sources share a name."""
+    roots=[Path(r) for r in roots]
+    if len(roots)==1 and single_root_uses_base:return {roots[0]:Path(base)}
+    names=set();result={}
+    for root in roots:
+        stem=root.name or root.drive.rstrip(':\\/') or 'Source';name=stem;number=2
+        while name.casefold() in names:name=f'{stem} ({number})';number+=1
+        names.add(name.casefold());result[root]=Path(base)/name
+    return result
+
+
 def scan_workers():
     """Songs inspected at once with threads. Hashing and file reads release the GIL."""
     return max(1,min(4,os.cpu_count() or 1))
@@ -522,7 +607,7 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
         +f' | songs at once={workers} | audio={"keep original Ogg when possible" if keep_original_audio else "re-encode to update tags"}')
     results=[]
     for row in skipped:
-        reason='; '.join(row.get('errors') or ['No parsed chart is available'])
+        reason=row.get('skip_reason') or '; '.join(row.get('errors') or ['No parsed chart is available'])
         log(f'SKIPPED | {row["path"]} | {reason}')
         results.append({'source':row['path'],'status':'skipped','error':reason})
     # Folder names first, in order, exactly as a one-at-a-time export would choose them.

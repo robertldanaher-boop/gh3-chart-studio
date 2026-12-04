@@ -1,3 +1,10 @@
+# 0.18.28 — Several song sources, duplicate songs kept once, audio plan per song
+
+- **Several sources in one review.** "Add another source folder…" adds more song folders to the current review; dropping several folders at once scans them all. Every source is searched with all its subfolders. A folder inside another selected folder is counted once. Already-searched sources aren't searched again when you add one.
+- **Output per source.** With several sources, the output folder holds one subfolder per source (for example `GH3 Cleaned Output\Pack A\…` and `GH3 Cleaned Output\Pack B\…`), each with its own cleanup.log. One source works exactly as before.
+- **Duplicate songs are kept once.** A song is a duplicate when its files are byte-identical to another's, or when artist and title match (ignoring case, spacing and punctuation). The copy kept is the first one that's ready to export, in source order. Duplicates are unchecked and shown as "Duplicate · skipped (…)"; a new "Duplicates" filter lists them. Check one to export it anyway. Unchecked duplicates are written to cleanup.log as SKIPPED with the reason, so every scanned song is accounted for.
+- **Audio plan per song.** Each song's details now say whether its audio will be copied as-is or re-encoded, and why (not Ogg Vorbis, several tracks mixed, timing silence added, or tag rewriting turned on). Re-encoding only happens in those cases while "Keep original song audio" is on (the default since 0.18.27).
+
 # 0.18.27 — Multi-core scans, parallel export, keep original audio
 
 - **Scans use more CPU cores.** Collections of 12 or more songs are checked in separate worker processes (up to 8, one fewer than the CPU's thread count), so chart reading is no longer limited to one core. Smaller scans keep using threads, because starting processes takes about a second. If worker processes can't start, the scan falls back to threads and the scan report says why. Workers run with pythonw.exe, so no console windows appear.

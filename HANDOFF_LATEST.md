@@ -1,5 +1,5 @@
 # GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
-Updated December 4, 2026 · v0.18.27 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+Updated December 4, 2026 · v0.18.28 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
 
 ## Quick start
 - Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
@@ -19,12 +19,25 @@ User confirms testing is working: **Prepare Songs → Collection → Expert then
 - GH3 Wii import is via TheGHOST, then verify in Dolphin/Wii. Automated structural checks do NOT guarantee every chart imports or plays. Conservative note-gem limit >3500 blocks unless user opts in to separate reviewed test conversion. Other MIDI SysEx and meter normalization fixes are opt-in.
 
 ## Remaining work and quality gates
-- v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 passed Windows CI run 47430187536 (446 tests). v0.18.27 passed Windows CI run 47435559973 (453 tests) after one fix (inspect_chart's keep_original_audio default now matches export: True). Link only a `GH3ChartStudio-Python-0.18.27` artifact from a successful run of the branch head. Check the **new** Windows CI status before claiming success.
+- v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 passed Windows CI run 47430187536 (446 tests). v0.18.27 passed Windows CI run 47436075688 (453 tests). v0.18.28 (several sources, duplicates, audio plan) must pass its own Windows run; link only a `GH3ChartStudio-Python-0.18.28` artifact from a successful run of the branch head. Check the **new** Windows CI status before claiming success.
 - Keep CI passing. Prefer correcting actual issues rather than muting assertions. Check each newly generated artifact before linking. User requires a **direct and verified Python ZIP artifact link for every new version**, not only a link to a run or an unverified installer.
 - Increment the version in `gh3studio/__init__.py`, `pyproject.toml`, `README.md`, `CHANGELOG.md`, `HANDOFF_LATEST.md` on each new version.
 - Retain clean separation between experimental modules/tools and everyday Prepare/Clean workflows. Avoid redundant screens and controls. Respect 1024×700 layouts, large-text accessibility, nested song discovery, and no Orange on Medium. Preserve valid source tempo/timing/chords/sustains as much as possible; verify changes via automated tests and real game.
 - Always update this handoff when making material changes. Do NOT report an unsigned installer as signed; do not promise future builds without verifying CI artifacts.
 
+
+---
+
+# GH3 Chart Studio v0.18.28 — Several sources, duplicates, audio plan (December 4, 2026)
+
+User: "only re-encode when necessary"; "skip duplicate songs"; "select multiple directories and search their subdirectories"; "I may have many sources for songs and want to ensure they're all processed."
+
+- Re-encoding: already only-when-necessary by default since 0.18.27 (keep original audio). Added `cleaner.audio_plan(row, keep)` and an AUDIO PLAN line in each song's details so the user can see copy vs re-encode and the reason before exporting.
+- Several sources: `scan()` accepts a list; `add_source()` (button "Add another source folder…", visible in both workspaces) rescans with `reuse_discovery={existing roots}` so only the new source is searched; Window.dropEvent scans several dropped folders. Per-source discovery is stored in the session; tab-switch adoption passes all roots. Default output with several sources is `<first source's parent>/GH3 Cleaned Output` (or Four Fret Output) with a subfolder per source; output safety is checked against every source. Reviewed test export uses the same per-source layout.
+- Duplicates: `mark_duplicates` after every scan and after rechecks (artist/title can change). Unchecked duplicates are logged as `SKIPPED | path | Duplicate (reason) of keeper`.
+- Limits: 2,000 song folders across all sources. Title matching is exact after normalization; "(Live)" or "(Remastered)" variants are treated as different songs. A failing kept copy does not automatically promote another duplicate unless it is blocked at scan time.
+
+Tests: `tests/test_sources_duplicates.py`.
 
 ---
 

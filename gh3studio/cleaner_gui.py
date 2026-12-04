@@ -4,7 +4,8 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices,QColor,QBrush
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,QTableWidgetItem,QTextEdit,QCheckBox,QFileDialog,QDialog,QFormLayout,QLineEdit,QDialogButtonBox,QScrollArea,QSplitter,QHeaderView,QComboBox,QTabWidget,QSizePolicy)
-from .cleaner import scan_charts,discover_charts,inspect_groups,inspect_chart,export_cleaned
+from .cleaner import scan_charts,discover_charts,inspect_groups,inspect_chart,export_cleaned,normalize_source_roots,mark_duplicates,export_destinations,audio_plan
+from .model import ChartError
 from .song_identity import FIELDS
 from .appearance import primary
 
@@ -63,13 +64,16 @@ class CleanerPanel(QWidget):
         row=QHBoxLayout();content.addLayout(row)
         self.scan_button=QPushButton('Choose song collection / parent folder…');self.scan_button.clicked.connect(self.browse);row.addWidget(self.scan_button)
         self.source_label=QLabel('Select the top-level collection folder; all nested song subfolders are searched.' if four_fret else 'Drop a parent collection folder here; nested subfolders are scanned recursively.');self.source_label.setObjectName('muted');self.source_label.setWordWrap(True);row.addWidget(self.source_label,1)
+        self.add_source_button=QPushButton('Add another source folder…');self.add_source_button.clicked.connect(self.add_source)
+        self.add_source_button.setToolTip('Add more song folders to this review. Each one is searched with all its subfolders; songs found in more than one source are listed once.')
+        row.addWidget(self.add_source_button)
         self.cancel_button=QPushButton('Cancel');self.cancel_button.clicked.connect(owner.cancel);row.addWidget(self.cancel_button)
         row=QHBoxLayout();content.addLayout(row)
         self.search=QLineEdit();self.search.setPlaceholderText('Find a song or artist…')
         # Text boxes would swallow a dropped folder as typed text (hiding every row or
         # replacing the output path); let the drop reach the window, which scans it.
         self.search.setAcceptDrops(False);self.search.textChanged.connect(self.filter_rows);row.addWidget(self.search,1)
-        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready']);self.filter.currentIndexChanged.connect(self.filter_rows);row.addWidget(self.filter)
+        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates']);self.filter.currentIndexChanged.connect(self.filter_rows);row.addWidget(self.filter)
         self.select_all=QPushButton('Select all');self.select_all.clicked.connect(lambda:self.set_checked(True));row.addWidget(self.select_all)
         self.select_ready=QPushButton('Ready only');self.select_ready.clicked.connect(lambda:self.set_checked(True,ready_only=True));row.addWidget(self.select_ready)
         self.select_none=QPushButton('Clear');self.select_none.clicked.connect(lambda:self.set_checked(False));row.addWidget(self.select_none)
@@ -209,7 +213,8 @@ class CleanerPanel(QWidget):
         query=self.search.text().casefold().strip();mode=self.filter.currentIndex()
         for i,row in enumerate(self.rows):
             text=' '.join([row['path'],*row['metadata'].values()]).casefold()
-            visible=(not query or query in text) and (mode==0 or (mode==1 and bool(row['errors'])) or (mode==2 and not row['errors']))
+            duplicate=bool(row.get('duplicate_of'))
+            visible=(not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate))
             self.table.setRowHidden(i,not visible)
         if self.table.currentRow()>=0 and self.table.isRowHidden(self.table.currentRow()):
             self.table.clearSelection();self.table.setCurrentCell(-1,-1)
@@ -218,21 +223,34 @@ class CleanerPanel(QWidget):
     def selection_changed(self,*args):
         if hasattr(self,'skip_button'):self.skip_button.hide()  # the offer was for the previous selection
         checked=sum(self.table.item(i,0) is not None and self.table.item(i,0).checkState()==Qt.Checked for i in range(len(self.rows)))
-        blocked=sum(bool(r['errors']) for r in self.rows)
-        self.selection_summary.setText(f'{checked} checked of {len(self.rows)} • {blocked} blocked / need help • Selection applies to the whole queue')
+        blocked=sum(bool(r['errors']) and not r.get('duplicate_of') for r in self.rows)
+        duplicates=sum(bool(r.get('duplicate_of')) for r in self.rows)
+        self.selection_summary.setText(f'{checked} checked of {len(self.rows)} • {blocked} blocked / need help'+(f' • {duplicates} duplicates' if duplicates else '')+' • Selection applies to the whole queue')
         self.export_button.setText(f'Start cleaning · {checked} '+('song' if checked==1 else 'songs') if checked else 'Start cleaning')
         if self.four_fret:self.export_button.setText(f'Prepare && export · {checked} songs')
     def set_checked(self,checked,ready_only=False):
         if self.owner.busy():return
         self.table.blockSignals(True)
-        for i,row in enumerate(self.rows):self.table.item(i,0).setCheckState(Qt.Checked if checked and (not ready_only or not row['errors']) else Qt.Unchecked)
+        for i,row in enumerate(self.rows):self.table.item(i,0).setCheckState(Qt.Checked if checked and (not ready_only or (not row['errors'] and not row.get('duplicate_of'))) else Qt.Unchecked)
         self.table.blockSignals(False);self.approve.setChecked(False);self.selection_changed()
         self.status.setText('Selection updated. Blocked songs cannot export; their reasons will be recorded in the results. Review changes, approve the reviewed changes, then export.' if checked else 'Selection cleared.')
     def default_export_destination(self):
         """One collection folder per selected source; never merge separate packs."""
         if self.root is None:return None
         category='GH3 Four Fret Output' if self.four_fret else 'GH3 Cleaned Output'
+        if len(getattr(self,'roots',[]) or [])>1:
+            # Several sources: one output folder; each source gets its own subfolder.
+            return (self.root if self.root.name.casefold()=='desktop' else self.root.parent)/category
         return (self.root/category/self.root.name if self.root.name.casefold()=='desktop' else self.root.parent/category/self.root.name)
+    def source_roots(self):
+        return list(getattr(self,'roots',None) or ([self.root] if self.root else []))
+    def output_plan(self,base):
+        """{source root: output folder}. One source: base itself; several: base/<source name>."""
+        return export_destinations(self.source_roots(),base)
+    def output_is_safe(self,base):
+        from .cleaner import safe_export_destination
+        plan=self.output_plan(base)
+        return all(safe_export_destination(root,dest) for dest in plan.values() for root in self.source_roots())
 
     def adopt_session_collection(self):
         """Opening this workspace with an empty queue: if the other workspace already
@@ -241,39 +259,76 @@ class CleanerPanel(QWidget):
         if self.rows or self.owner.busy():return False
         other=getattr(self.owner,'cleaner' if self.four_fret else 'adapt',None)
         other=getattr(other,'bulk',other)
-        root=getattr(other,'root',None)
-        if root is None or not getattr(other,'rows',None) or str(root) not in self.session['discoveries']:return False
-        self.scan(root,reuse_discovery=True);return True
+        roots=list(getattr(other,'roots',None) or ([other.root] if getattr(other,'root',None) else []))
+        if not roots or not getattr(other,'rows',None) or any(str(r) not in self.session['discoveries'] for r in roots):return False
+        self.scan(roots,reuse_discovery=True);return True
     def browse(self):
         path=QFileDialog.getExistingDirectory(self,'Choose a song folder or parent directory')
         if path:self.scan(path)
     def scan(self,path,reuse_discovery=False):
+        """Scan one source folder or a list of them (each searched recursively).
+
+        reuse_discovery: True reuses this session's folder search for every source;
+        a set of source paths reuses it only for those (used when adding a source).
+        """
         if self.owner.busy():return
+        try:roots=normalize_source_roots(path)
+        except Exception as exc:self.status.setText(str(exc));return
+        if not roots:return
         self.owner.goal='orange' if self.four_fret else 'clean'
         # A new batch starts with no leftover search text or status filter hiding its songs.
         self.search.blockSignals(True);self.search.clear();self.search.blockSignals(False)
         self.filter.blockSignals(True);self.filter.setCurrentIndex(0);self.filter.blockSignals(False)
         self.detail_tabs.setCurrentWidget(self.details)
-        self.root=Path(path).resolve();self.scan_metrics={};self.source_label.setText(self.root.name or str(self.root));self.source_label.setToolTip(str(self.root));self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
-        options=self.inspection_options();root=self.root;metrics=self.scan_metrics
-        reused=self.session['discoveries'].get(str(root)) if reuse_discovery else None
+        self.roots=roots;self.root=roots[0];self.scan_metrics={}
+        self.source_label.setText(self.root.name or str(self.root) if len(roots)==1 else f'{len(roots)} sources: '+', '.join(r.name or str(r) for r in roots))
+        self.source_label.setToolTip('\n'.join(str(r) for r in roots))
+        self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
+        options=self.inspection_options();metrics=self.scan_metrics
+        reuse=lambda root:(reuse_discovery is True or (isinstance(reuse_discovery,(set,frozenset)) and str(root) in reuse_discovery))
+        reused={root:self.session['discoveries'][str(root)] for root in roots if reuse(root) and str(root) in self.session['discoveries']}
         def work(cancel):
             emit=lambda done,total,name:self.owner.worker.progress.emit(done,total,name)
-            if reused is not None:
-                groups,found=reused;metrics.update(found,discovery_seconds=0,discovery_reused=True)
-            else:
-                groups=discover_charts(root,cancel,metrics)
+            per_root={};owners=[];groups=[];complete=True
+            totals={'directories_visited':0,'max_depth':0,'chart_candidates':0,'discovery_seconds':0.0}
+            for root in roots:
+                if cancel():complete=False;break
+                found_metrics={}
+                if root in reused:
+                    root_groups,found=reused[root];found_metrics.update(found,discovery_seconds=0,discovery_complete=True)
+                else:
+                    root_groups=discover_charts(root,cancel,found_metrics)
+                complete=complete and found_metrics.get('discovery_complete',False)
+                per_root[root]=(root_groups,{k:found_metrics[k] for k in ('directories_visited','max_depth','chart_candidates') if k in found_metrics},found_metrics.get('discovery_complete',False))
+                for key in ('directories_visited','chart_candidates'):totals[key]+=found_metrics.get(key,0)
+                totals['max_depth']=max(totals['max_depth'],found_metrics.get('max_depth',0))
+                totals['discovery_seconds']+=found_metrics.get('discovery_seconds',0)
+                groups+=root_groups;owners+=[root]*len(root_groups)
+            metrics.update(totals,discovery_complete=complete,discovery_reused=bool(reused) and len(reused)==len(roots),sources=len(roots))
+            if len(groups)>2000:raise ChartError('Over 2,000 song folders across the selected sources; select fewer folders')
             rows=[] if cancel() else inspect_groups(groups,cancel,emit,inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=metrics)
+            for row,root in zip(rows,owners):row['source_root']=str(root)
             if cancel():metrics['cancelled']=True
-            return rows,groups
-        label=('Checking songs from this session\'s folder search…' if reused is not None else 'Scanning charts and preparing cleanup review…')
+            return rows,per_root
+        label=('Checking songs from this session\'s folder search…' if reused and len(reused)==len(roots) else
+               f'Scanning {len(roots)} source folders and preparing review…' if len(roots)>1 else 'Scanning charts and preparing cleanup review…')
         self.owner.run_job(label,work,self.scanned,True)
+    def add_source(self):
+        """Add another source folder to the current queue; already-searched sources
+        are not searched again."""
+        if self.owner.busy():return
+        path=QFileDialog.getExistingDirectory(self,'Add another song source folder')
+        if not path:return
+        roots=list(getattr(self,'roots',[]) or ([self.root] if self.root else []))
+        self.scan(roots+[path],reuse_discovery={str(r) for r in roots})
     def scanned(self,result):
-        rows,groups=result if isinstance(result,tuple) else (result,None)
-        if groups is not None and self.scan_metrics.get('discovery_complete',self.scan_metrics.get('discovery_reused',False)):
-            found={k:self.scan_metrics[k] for k in ('directories_visited','max_depth','chart_candidates') if k in self.scan_metrics}
-            self.session['discoveries'][str(self.root)]=(groups,found)
+        rows,per_root=result if isinstance(result,tuple) else (result,None)
+        if isinstance(per_root,dict):
+            for root,(groups,found,complete) in per_root.items():
+                if complete:self.session['discoveries'][str(root)]=(groups,found)
+        duplicates=mark_duplicates(rows) and sum(1 for r in rows if r.get('duplicate_of'))
         self.rows=rows;self.render();self.steps.set_step(1)
+        sources=len(getattr(self,'roots',[]) or [1])
         if self.scan_metrics.get('cancelled'):
             total=self.scan_metrics.get('folders',0)
             self.status.setText(f'Scan cancelled: {len(rows)} of {total} song folders checked; those are listed. '
@@ -281,13 +336,14 @@ class CleanerPanel(QWidget):
                                 'Scan cancelled before any songs were checked. Choose the folder again to scan.')
             return
         if not rows:
-            self.status.setText('No .chart or .mid files found under this folder, including its subfolders. '
+            self.status.setText('No .chart or .mid files found under '+('these folders' if sources>1 else 'this folder')+', including subfolders. '
                                 f'Searched {self.scan_metrics.get("directories_visited",0)} directories to depth '
                                 f'{self.scan_metrics.get("max_depth",0)}. Check that the collection contains unpacked notes.chart/notes.mid files; .sng/ZIP archives are not scanned as song folders.')
         else:
-            self.status.setText(f'{len(rows)} song folders found recursively across {self.scan_metrics.get("directories_visited",0)} directories '
+            self.status.setText(f'{len(rows)} song folders found recursively'+(f' in {sources} sources' if sources>1 else '')+f' across {self.scan_metrics.get("directories_visited",0)} directories '
                                 f'(deepest: {self.scan_metrics.get("max_depth",0)} levels); '
-                                f'{sum(not r["errors"] for r in rows)} ready. '
+                                f'{sum(not r["errors"] and not r.get("duplicate_of") for r in rows)} ready'
+                                +(f', {duplicates} duplicates unchecked (one copy of each song is kept)' if duplicates else '')+'. '
                                 +('Folder search reused from this session; ' if self.scan_metrics.get('discovery_reused') else
                                   f'Scan: {self.scan_metrics.get("discovery_seconds",0):g}s discovery + ')+
                                 f'{self.scan_metrics.get("inspection_seconds",0):g}s inspection '
@@ -296,9 +352,10 @@ class CleanerPanel(QWidget):
     def row_values(row):
         """Song, artist, status and source text shown for one queue row."""
         fallback=Path(row['path']).parent.name if Path(row['path']).suffix.lower() in ('.chart','.mid','.midi') else Path(row['path']).name
-        return [row['metadata'].get('Name','') or fallback,row['metadata'].get('Artist','') or '(missing)',
-                'BLOCKED: '+'; '.join(row['errors']) if row['errors'] else ('Ready · '+str(len(row['changes']))+' repairs' if row['changes'] else 'Ready · no note repairs'),
-                row['path']]
+        duplicate=row.get('duplicate_of')
+        status=('Duplicate · skipped ('+duplicate['reason']+' as '+duplicate['path']+')' if duplicate else
+                'BLOCKED: '+'; '.join(row['errors']) if row['errors'] else ('Ready · '+str(len(row['changes']))+' repairs' if row['changes'] else 'Ready · no note repairs'))
+        return [row['metadata'].get('Name','') or fallback,row['metadata'].get('Artist','') or '(missing)',status,row['path']]
     def set_row_cells(self,index,row,check_state):
         """Fill one table row in place, creating its items only the first time."""
         check=self.table.item(index,0)
@@ -309,14 +366,14 @@ class CleanerPanel(QWidget):
             item=self.table.item(index,col)
             if item is None:item=QTableWidgetItem();self.table.setItem(index,col,item)
             item.setText(value);item.setToolTip(value)
-            if col==3:item.setForeground(QBrush(QColor('#ffb4a8' if row['errors'] else '#86dfba')))
+            if col==3:item.setForeground(QBrush(QColor('#c9b98a' if row.get('duplicate_of') else '#ffb4a8' if row['errors'] else '#86dfba')))
     def render(self,preserve_selection=False):
         """Rebuild the whole queue (new scan). Edits use update_rows instead."""
         previous={self.rows[i]['path']:self.table.item(i,0).checkState() for i in range(min(len(self.rows),self.table.rowCount())) if self.table.item(i,0)} if preserve_selection else {}
         self.table.blockSignals(True)
         self.table.setRowCount(0);self.table.setRowCount(len(self.rows))
         for index,row in enumerate(self.rows):
-            self.set_row_cells(index,row,Qt.Unchecked if row['errors'] else previous.get(row['path'],Qt.Checked))
+            self.set_row_cells(index,row,Qt.Unchecked if row['errors'] or row.get('duplicate_of') else previous.get(row['path'],Qt.Checked))
         self.table.blockSignals(False);self.skip_button.hide()
         self.render_song_info()
         if self.rows:self.table.selectRow(0)
@@ -331,11 +388,18 @@ class CleanerPanel(QWidget):
         """
         current=self.table.currentRow()
         self.table.blockSignals(True)
+        updated=set()
         for index,row in updates:
             old=self.rows[index];check=self.table.item(index,0)
-            keep=check.checkState() if check is not None and old['path']==row['path'] else Qt.Checked
-            self.rows[index]=row
+            keep=check.checkState() if check is not None and old['path']==row['path'] and not old.get('duplicate_of') else Qt.Checked
+            if old.get('source_root') and not row.get('source_root'):row['source_root']=old['source_root']
+            self.rows[index]=row;updated.add(index)
             self.set_row_cells(index,row,Qt.Unchecked if row['errors'] else keep)
+        # A recheck can change a song's artist/title; refresh duplicate flags everywhere.
+        for index in mark_duplicates(self.rows):
+            row=self.rows[index];check=self.table.item(index,0)
+            state=Qt.Unchecked if row['errors'] or row.get('duplicate_of') else (Qt.Checked if index not in updated or check.checkState()==Qt.Checked else check.checkState())
+            self.set_row_cells(index,row,state)
         self.table.blockSignals(False);self.skip_button.hide()
         self.render_song_info()
         if 0<=current<len(self.rows):self.table.setCurrentCell(current,self.table.currentColumn() if self.table.currentColumn()>=0 else 0)
@@ -379,7 +443,9 @@ class CleanerPanel(QWidget):
             for transfer in change.get('transfers',[]):lines.append('  Tick '+str(transfer['tick'])+' → '+('Green','Red','Yellow','Blue')[transfer['lane']]+', sustain '+str(transfer['result_length'])+' ticks')
         if not row['changes']:lines.append('No chart-note repairs proposed.')
         lines+=['','METADATA']+[f'{key}: {row["metadata"].get(key,"") or "(missing)"}' for key in FIELDS]
-        lines+=['','AUDIO: '+(row['audio'] or '(select matching recording)'),'OUTPUT: notes.chart + song.ogg + song.ini + validation/import reports','','REVIEW NOTES']
+        action,why=audio_plan(row,self.keep_audio.isChecked())
+        lines+=['','AUDIO: '+(row['audio'] or '(select matching recording)'),
+                {'copy':'AUDIO PLAN: copy as-is — ','encode':'AUDIO PLAN: re-encode — ','none':'AUDIO PLAN: '}[action]+why,'OUTPUT: notes.chart + song.ogg + song.ini + validation/import reports','','REVIEW NOTES']
         lines+=['• '+message for message in row['warnings']]
         lines+=['','SOURCE: '+row['path']]
         self.details.setPlainText('\n'.join(lines))
@@ -436,7 +502,7 @@ class CleanerPanel(QWidget):
         if not path:return
         from datetime import datetime
         lines=['GH3 Chart Studio scan report',datetime.now().astimezone().isoformat(),
-               'Source: '+str(self.root),self.selection_summary.text(), 'SCAN PERFORMANCE: '+json.dumps(self.scan_metrics,sort_keys=True)]
+               'Sources: '+'; '.join(str(r) for r in self.source_roots()),self.selection_summary.text(), 'SCAN PERFORMANCE: '+json.dumps(self.scan_metrics,sort_keys=True)]
         for row in self.rows:
             lines+=['',row['path'],'Title: '+row['metadata'].get('Name',''),
                     'Artist: '+row['metadata'].get('Artist',''),'Audio: '+row['audio']]
@@ -459,9 +525,8 @@ class CleanerPanel(QWidget):
         if not self.approve.isChecked():self.status.setText('Check the review approval above, then use the export button.');return
         if not self.output_path.text().strip():self.status.setText('Set an output folder using Change output folder.');return
         output=Path(self.output_path.text().strip()).resolve()
-        from .cleaner import safe_export_destination
-        if self.root and not safe_export_destination(self.root,output):
-            self.status.setText('Cannot start: output must be outside the scanned source folder. Change output folder above.');return
+        if self.root and not self.output_is_safe(output):
+            self.status.setText('Cannot start: output must be outside the scanned source folders. Change output folder above.');return
         checked=[row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked]
         blocked=[row for row in checked if row['errors'] or row['song'] is None]
         if blocked:
@@ -503,7 +568,8 @@ class CleanerPanel(QWidget):
         blocked=[row for row in candidates if row['errors'] or row['song'] is None]
         if blocked:
             self.show_blocked(blocked,len(candidates)-len(blocked));return
-        destination=(self.root if self.root.name.casefold()=='desktop' else self.root.parent)/'GH3 Compatibility Test v0.18.22'/self.root.name
+        destination=(self.root if self.root.name.casefold()=='desktop' else self.root.parent)/'GH3 Compatibility Test v0.18.22'
+        if len(self.source_roots())==1:destination=destination/self.root.name  # several sources: one subfolder each
         self.export_to(destination,selected_rows=candidates)
 
     def export_to(self,path,skip_blocked=False,selected_rows=None):
@@ -513,28 +579,45 @@ class CleanerPanel(QWidget):
         selected=[row for row in selected if row not in skipped]
         if not selected:self.status.setText('Check at least one song.');return
         path=Path(path).resolve()
-        from .cleaner import safe_export_destination
-        if not safe_export_destination(self.root,path):self.status.setText('Cannot start: output must be outside source, or inside the dedicated GH3 output folder on Desktop.');return
+        if not self.output_is_safe(path):self.status.setText('Cannot start: output must be outside source, or inside the dedicated GH3 output folder on Desktop.');return
         keep_audio=self.keep_audio.isChecked()
+        if selected_rows is None:
+            # Unchecked duplicates are recorded in the log so every scanned song is accounted for.
+            skipped+=[dict(row,skip_reason='Duplicate ('+row['duplicate_of']['reason']+') of '+row['duplicate_of']['path'])
+                      for i,row in enumerate(self.rows) if row.get('duplicate_of') and self.table.item(i,0).checkState()!=Qt.Checked]
+        plan=self.output_plan(path);roots=self.source_roots()
+        def root_of(row):
+            source=Path(row.get('source_root') or row['path']).resolve()
+            return next((r for r in roots if source==r or source.is_relative_to(r)),roots[0])
+        batches=[(root,plan[root],[r for r in selected if root_of(r)==root],[r for r in skipped if root_of(r)==root]) for root in roots]
+        batches=[b for b in batches if b[2] or b[3]]
+        def work(cancel):
+            results=[];done_before=0;total=len(selected)
+            for root,dest,rows,skipped_rows in batches:
+                if cancel():break
+                emit=lambda done,count,name,offset=done_before:self.owner.worker.progress.emit(offset+done,total,name)
+                results+=export_cleaned(rows,dest,root,cancel,emit,skipped=skipped_rows,keep_original_audio=keep_audio)
+                done_before+=len(rows)
+            return results
         self.owner.goal='orange' if self.four_fret else 'clean';self.steps.set_step(2)
         self.status.setText(f'Starting cleanup of {len(selected)} checked songs. Output: {path}')
         def ready(results):
-            self.last_output=Path(path) if (Path(path)/'cleanup_summary.json').exists() else None
+            self.last_output=Path(path) if Path(path).is_dir() else None
             done=[r for r in results if r['status']!='skipped']
             self.status.setText(f'Export finished: {sum(r["status"]=="exported" for r in results)} exported, {sum(r["status"]=="failed" for r in results)} failed'
                                 +(f', {len(skipped)} skipped' if skipped else '')+f'; {len(selected)-len(done)} unprocessed. Open results & logs for details.')
-            lines=['OUTPUT: '+str(path),'LOG: '+str(Path(path)/'cleanup.log'),'']
+            lines=['OUTPUT: '+str(path)]+['LOG: '+str(dest/'cleanup.log') for _,dest,_,_ in batches]+['']
             for result in results:
                 lines.append({'exported':'EXPORTED: ','skipped':'SKIPPED: '}.get(result['status'],'NEEDS HELP: ')+result['source'])
                 lines.append(result.get('folder',result.get('error','')))
                 if result.get('audio_recovered'):lines.append('Audio recovered automatically with FFmpeg; see validation.json for checks.')
                 lines.append('')
             self.results.setPlainText('\n'.join(lines));self.detail_tabs.setCurrentWidget(self.results);self.approve.setChecked(False)
-        self.owner.run_job('Cleaning and exporting song folders…',lambda cancel:export_cleaned(selected,path,self.root,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),skipped=skipped,keep_original_audio=keep_audio),ready,True)
+        self.owner.run_job('Cleaning and exporting song folders…',work,ready,True)
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button):widget.setEnabled(not busy)
         self.export_button.setEnabled(not busy and bool(self.rows))
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)
