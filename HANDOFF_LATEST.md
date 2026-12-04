@@ -1,3 +1,33 @@
+# GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
+Updated December 4, 2026 · v0.18.24 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+
+## Quick start
+- Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
+- PR: https://github.com/robertldanaher-boop/gh3-chart-studio/pull/2 (against `main`; verify merge state before assuming anything is released)
+- Windows 10/11, Python 3.11 x64, PySide6. Install via unzipped Python source package and `START_WINDOWS.cmd`; do not require an Azure account. The optional Inno Setup EXE is UNSIGNED, and Chrome previously blocked a download. Do not advise bypassing that security warning.
+- Main entry: `gh3studio/gui.py`, home `gh3studio/welcome.py`, Prepare workspace `gh3studio/workspace.py`, collection GUI `gh3studio/cleaner_gui.py`, chart scanning/cleanup `gh3studio/cleaner.py`, four-fret generation `gh3studio/difficulty_set.py`, export `gh3studio/song_export.py` and `gh3studio/song_identity.py`.
+- Tests: `python -m pytest -q`; Windows CI `.github/workflows/windows.yml`. The Python ZIP is packaged by `tools/package_source_zip.py` and published as a GitHub Actions artifact named `GH3ChartStudio-Python-<version>` for each successful run.
+
+## Current user-validated behavior
+User confirms testing is working: **Prepare Songs → Collection → Expert then Hard → Prepare & export** combines cleanup with automatic challenging four-fret Medium and three-fret Easy creation. Clean Only preserves authored difficulty patterns and performs compatibility cleanup. Home screen now differentiates both workflows visibly. In all cases source songs are unchanged; repeat exports can update their *exported* copies.
+
+## Export directory rules
+- Selecting `C:\Users\BobD\Desktop\Puppetz 1`: default output `C:\Users\BobD\Desktop\GH3 Cleaned Output\Puppetz 1\<Artist - Song>\`.
+- Selecting the entire `C:\Users\BobD\Desktop`: default `Desktop\GH3 Cleaned Output\Desktop\<Artist - Song>\` (v0.18.22 special case); scanners skip generated GH3 output folders when scanning Desktop.
+- Prepare collections export under `GH3 Four Fret Output\<source folder name>\`, Clean Only under `GH3 Cleaned Output\<source folder name>\`.
+- Per-song output includes `notes.chart`, `song.ogg`, `song.ini`, plus validation/report. Never silently overwrite source files, and prevent arbitrary inside-source output directories.
+- GH3 Wii import is via TheGHOST, then verify in Dolphin/Wii. Automated structural checks do NOT guarantee every chart imports or plays. Conservative note-gem limit >3500 blocks unless user opts in to separate reviewed test conversion. Other MIDI SysEx and meter normalization fixes are opt-in.
+
+## Remaining work and quality gates
+- At v0.18.23, Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47397918577 failed because old GUI test expected `Prepare my songs` while UI changed to `Prepare songs →` (436 other tests passed). v0.18.24 changes this stale test. Check the **new** Windows CI status before claiming success.
+- Keep CI passing. Prefer correcting actual issues rather than muting assertions. Check each newly generated artifact before linking. User requires a **direct and verified Python ZIP artifact link for every new version**, not only a link to a run or an unverified installer.
+- Increment the version in `gh3studio/__init__.py`, `pyproject.toml`, `README.md`, `CHANGELOG.md`, `HANDOFF_LATEST.md` on each new version.
+- Retain clean separation between experimental modules/tools and everyday Prepare/Clean workflows. Avoid redundant screens and controls. Respect 1024×700 layouts, large-text accessibility, nested song discovery, and no Orange on Medium. Preserve valid source tempo/timing/chords/sustains as much as possible; verify changes via automated tests and real game.
+- Always update this handoff when making material changes. Do NOT report an unsigned installer as signed; do not promise future builds without verifying CI artifacts.
+
+
+---
+
 # GH3 Chart Studio v0.18.23 — Distinct Home workflow choices (December 4, 2026)
 
 User found Prepare Songs and Clean Only looked alike; wanted a clear distinction and confirmation challenging Medium generation is automatic. Both reuse CleanerPanel but with different four_fret configuration. Updated Home to show two equally prominent side-by-side cards: Prepare automatically generates Medium from Expert/Hard (default Expert then Hard) and Easy, cleans all four; Clean Only repairs compatibility, does NOT regenerate difficulty patterns. Changed mode heading and source selector label. Tests in `tests/test_focused_workspace.py` enforce correct routing and headings. Source songs never overwritten; outputs use separate collection folders, with v0.18.22 Desktop-root fix preserved.

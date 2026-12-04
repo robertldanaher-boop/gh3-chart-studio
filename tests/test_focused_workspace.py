@@ -200,7 +200,7 @@ def test_collection_source_hint_wraps_without_widening_hidden_or_active_page(app
 
 def test_shared_prepare_toolbar_replaces_duplicate_folder_picker(app):
     w=Window();w.show();w.welcome.actions['orange'].click();app.processEvents()
-    assert w.welcome.actions['orange'].text()=='Prepare my songs'
+    assert w.welcome.actions['orange'].text().startswith('Prepare songs')
     for mode in (0,1):
         w.adapt.mode.setCurrentIndex(mode);app.processEvents()
         for button in (w.adapt.open_button,w.adapt.folder_button):

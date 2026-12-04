@@ -1,3 +1,10 @@
+# 0.18.24 — Agent-independent handoff and CI maintenance
+
+- Corrects outdated GUI test assertion after Home buttons were relabeled for clarity, using the new Prepare Songs label.
+- Adds a dedicated handoff README for Claude, Codex, and other agents with code locations, workflow, release expectations, safety constraints, and verified vs unverified outcomes.
+- User reported that hands-on Prepare Songs/cleanup testing is working as of December 4, 2026. This is user validation, not proof of GH3 Wii gameplay compatibility for every chart.
+- The v0.18.23 Windows CI run failed only due to a stale text expectation: 436 passed, 1 failed. Run CI for v0.18.24 before calling the new release verified.
+
 # 0.18.23 — Distinguish Prepare Songs and Clean Only
 
 - Home now presents two equally visible choice cards, clearly differentiating automatic four-fret Medium/three-fret Easy creation from compatibility cleaning without new difficulty patterns.
