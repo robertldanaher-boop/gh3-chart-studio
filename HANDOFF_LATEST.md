@@ -1,5 +1,5 @@
 # GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
-Updated December 4, 2026 · v0.18.24 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+Updated December 4, 2026 · v0.18.25 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
 
 ## Quick start
 - Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
@@ -19,12 +19,22 @@ User confirms testing is working: **Prepare Songs → Collection → Expert then
 - GH3 Wii import is via TheGHOST, then verify in Dolphin/Wii. Automated structural checks do NOT guarantee every chart imports or plays. Conservative note-gem limit >3500 blocks unless user opts in to separate reviewed test conversion. Other MIDI SysEx and meter normalization fixes are opt-in.
 
 ## Remaining work and quality gates
-- At v0.18.23, Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47397918577 failed because old GUI test expected `Prepare my songs` while UI changed to `Prepare songs →` (436 other tests passed). v0.18.24 changes this stale test. Check the **new** Windows CI status before claiming success.
+- v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 (review-queue row updates) must pass its own Windows run, and its `GH3ChartStudio-Python-0.18.25` artifact must exist, before it is linked. Check the **new** Windows CI status before claiming success.
 - Keep CI passing. Prefer correcting actual issues rather than muting assertions. Check each newly generated artifact before linking. User requires a **direct and verified Python ZIP artifact link for every new version**, not only a link to a run or an unverified installer.
 - Increment the version in `gh3studio/__init__.py`, `pyproject.toml`, `README.md`, `CHANGELOG.md`, `HANDOFF_LATEST.md` on each new version.
 - Retain clean separation between experimental modules/tools and everyday Prepare/Clean workflows. Avoid redundant screens and controls. Respect 1024×700 layouts, large-text accessibility, nested song discovery, and no Orange on Medium. Preserve valid source tempo/timing/chords/sustains as much as possible; verify changes via automated tests and real game.
 - Always update this handoff when making material changes. Do NOT report an unsigned installer as signed; do not promise future builds without verifying CI artifacts.
 
+
+---
+
+# GH3 Chart Studio v0.18.25 — Faster review queue (December 4, 2026)
+
+User chose the handoff's performance item "targeted GUI row updates instead of rebuilding the queue". Before: every single-song recheck (Edit song details, choose audio/chart, timing review) and every compatibility-option refresh called `CleanerPanel.render(preserve_selection=True)`, which deleted and recreated every QTableWidgetItem in the queue and then selected row 0, so the user lost their place in large packs.
+
+Now `CleanerPanel.update_rows([(index,row)])` replaces only the given rows: cells are edited in place (`set_row_cells`, shared with `render`), check marks follow the old rules (blocked -> unchecked; same source path keeps its mark; a different source path starts checked), and the current song, filter and search are kept. `render()` is used only for a new scan. `refresh_compatibility` still checks newly repaired songs so the user can review and approve them. No scan, cleanup, export, or file-safety logic changed. Tests: `tests/test_queue_updates.py` (300-row queue: no items recreated, place kept, check rules, filter; real compatibility refresh keeps selection and untouched rows).
+
+Not measured: actual speed on Bob's packs; there is no timing claim. Linux workspace could not run the suite (no PySide6/SoundFile/Mido, installs blocked); Windows CI is the test record for this version.
 
 ---
 

@@ -150,8 +150,7 @@ class CleanerPanel(QWidget):
             return updated
         def ready(updated):
             was_blocked={i:bool(row.get('errors')) for i,row in targets}
-            for index,row in updated:self.rows[index]=row
-            self.render(preserve_selection=True)
+            self.update_rows(updated)
             # Songs previously blocked were unchecked; include newly repaired ones
             # in the batch so the user can explicitly review and approve them.
             for index,row in updated:
@@ -218,22 +217,53 @@ class CleanerPanel(QWidget):
                                 f'{sum(not r["errors"] for r in rows)} ready. '
                                 f'Scan: {self.scan_metrics.get("discovery_seconds",0):g}s discovery + '
                                 f'{self.scan_metrics.get("inspection_seconds",0):g}s inspection. Select a song to review.')
+    @staticmethod
+    def row_values(row):
+        """Song, artist, status and source text shown for one queue row."""
+        fallback=Path(row['path']).parent.name if Path(row['path']).suffix.lower() in ('.chart','.mid','.midi') else Path(row['path']).name
+        return [row['metadata'].get('Name','') or fallback,row['metadata'].get('Artist','') or '(missing)',
+                'BLOCKED: '+'; '.join(row['errors']) if row['errors'] else ('Ready · '+str(len(row['changes']))+' repairs' if row['changes'] else 'Ready · no note repairs'),
+                row['path']]
+    def set_row_cells(self,index,row,check_state):
+        """Fill one table row in place, creating its items only the first time."""
+        check=self.table.item(index,0)
+        if check is None:
+            check=QTableWidgetItem();check.setFlags(Qt.ItemIsEnabled|Qt.ItemIsSelectable|Qt.ItemIsUserCheckable);self.table.setItem(index,0,check)
+        check.setCheckState(check_state)
+        for col,value in enumerate(self.row_values(row),1):
+            item=self.table.item(index,col)
+            if item is None:item=QTableWidgetItem();self.table.setItem(index,col,item)
+            item.setText(value);item.setToolTip(value)
+            if col==3:item.setForeground(QBrush(QColor('#ffb4a8' if row['errors'] else '#86dfba')))
     def render(self,preserve_selection=False):
+        """Rebuild the whole queue (new scan). Edits use update_rows instead."""
         previous={self.rows[i]['path']:self.table.item(i,0).checkState() for i in range(min(len(self.rows),self.table.rowCount())) if self.table.item(i,0)} if preserve_selection else {}
         self.table.blockSignals(True)
-        self.table.setRowCount(0)
+        self.table.setRowCount(0);self.table.setRowCount(len(self.rows))
         for index,row in enumerate(self.rows):
-            self.table.insertRow(index)
-            check=QTableWidgetItem();check.setFlags(Qt.ItemIsEnabled|Qt.ItemIsSelectable|Qt.ItemIsUserCheckable);check.setCheckState(Qt.Unchecked if row['errors'] else previous.get(row['path'],Qt.Checked));self.table.setItem(index,0,check)
-            fallback=Path(row['path']).parent.name if Path(row['path']).suffix.lower() in ('.chart','.mid','.midi') else Path(row['path']).name
-            values=[row['metadata'].get('Name','') or fallback,row['metadata'].get('Artist','') or '(missing)','BLOCKED: '+'; '.join(row['errors']) if row['errors'] else ('Ready · '+str(len(row['changes']))+' repairs' if row['changes'] else 'Ready · no note repairs'),row['path']]
-            for col,value in enumerate(values,1):
-                item=QTableWidgetItem(value);item.setToolTip(value)
-                if col==3:item.setForeground(QBrush(QColor('#ffb4a8' if row['errors'] else '#86dfba')))
-                self.table.setItem(index,col,item)
+            self.set_row_cells(index,row,Qt.Unchecked if row['errors'] else previous.get(row['path'],Qt.Checked))
         self.table.blockSignals(False);self.skip_button.hide()
         self.render_song_info()
         if self.rows:self.table.selectRow(0)
+        self.show_details();self.selection_changed();self.filter_rows()
+    def update_rows(self,updates):
+        """Replace specific queue rows after a recheck without rebuilding the queue.
+
+        `updates` is [(index, new_row)]. Only those table rows change. Check marks
+        follow the same rule as a full render: a blocked song is unchecked, a song
+        keeps its mark if its source path is unchanged, and a different source
+        starts checked. The current song, scroll position and filters are kept.
+        """
+        current=self.table.currentRow()
+        self.table.blockSignals(True)
+        for index,row in updates:
+            old=self.rows[index];check=self.table.item(index,0)
+            keep=check.checkState() if check is not None and old['path']==row['path'] else Qt.Checked
+            self.rows[index]=row
+            self.set_row_cells(index,row,Qt.Unchecked if row['errors'] else keep)
+        self.table.blockSignals(False);self.skip_button.hide()
+        self.render_song_info()
+        if 0<=current<len(self.rows):self.table.setCurrentCell(current,self.table.currentColumn() if self.table.currentColumn()>=0 else 0)
         self.show_details();self.selection_changed();self.filter_rows()
     def song_info_entries(self):
         """(row index, change) for every song-info edit in the queue, in queue order."""
@@ -289,7 +319,7 @@ class CleanerPanel(QWidget):
             self.table.item(index,2).setText(row['metadata'].get('Artist',''))
             self.show_details()
         def ready(value):
-            self.rows[index]=value;self.render(preserve_selection=True);self.table.selectRow(index);self.show_details()
+            self.update_rows([(index,value)]);self.table.selectRow(index);self.show_details()
             self.status.setText('Edits retained in this review. '+('Chart still needs correction: '+ '; '.join(value['errors']) if value['errors'] else 'Ready for review and export.')+' Export writes these edits to a new folder; originals stay unchanged.')
         options=self.inspection_options()
         self.owner.run_job('Rechecking selected song…',lambda cancel:inspect_chart(path,audio,metadata,sync_review=sync_review,fingerprint_cache=self.fingerprint_cache,**options),ready)

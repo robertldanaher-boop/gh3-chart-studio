@@ -1,3 +1,10 @@
+# 0.18.25 — Faster review queue
+
+- After a single-song recheck (Edit song details, choose audio or chart, timing review) or a compatibility-option change, only the changed songs' rows are updated. Before, the whole queue was rebuilt each time.
+- The selected song, scroll position, search and filter stay where they were. Before, the selection jumped back to the first song after a compatibility option was changed.
+- Check marks behave as before: a blocked song is unchecked, a song keeps your mark when its source is unchanged, and songs newly fixed by a compatibility option are checked for your review.
+- No change to scanning, cleanup, export, or original-file protection.
+
 # 0.18.24 — Agent-independent handoff and CI maintenance
 
 - Corrects outdated GUI test assertion after Home buttons were relabeled for clarity, using the new Prepare Songs label.
