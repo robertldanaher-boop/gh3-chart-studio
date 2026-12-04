@@ -114,3 +114,32 @@ def export_folder_path(parent,metadata,source_path=None):
             except (OSError,ValueError):pass
         name=f'{stem} ({number})';number+=1
     return parent/name
+
+
+def reconcile_folder_identity(metadata,folder_name):
+    """Fix title/artist reversal only when the parent folder proves both values.
+
+    Never guess from a song title that itself contains a dash. Manual edits
+    bypass this function. Replacement characters cannot be recovered reliably.
+    """
+    import unicodedata
+    result=dict(metadata);changes=[];warnings=[]
+    name=str(result.get('Name','') or '')
+    artist=str(result.get('Artist','') or '')
+    folder=str(folder_name)
+    if ' - ' in folder and name and artist:
+        left,right=folder.split(' - ',1)
+        left=strip_track_number(left).strip()
+        right=strip_track_number(right).strip()
+        def norm(text):
+            return unicodedata.normalize('NFKC',text).casefold().strip()
+        if (norm(name)==norm(left) and norm(artist)==norm(right)
+                and norm(left)!=norm(right)):
+            result['Name'],result['Artist']=right,left
+            changes.append({'action':'correct reversed title and artist from exact song folder',
+                            'song_info':True,'field':'Title / Artist',
+                            'from':name+' / '+artist,'to':right+' / '+left,
+                            'reason':'Both source fields exactly match the opposite sides of Artist - Title folder name'})
+    if any('\ufffd' in str(v) for v in result.values()):
+        warnings.append('Unreadable replacement characters (�) detected in song metadata; original characters cannot be recovered safely. Verify title and artist manually.')
+    return result,changes,warnings

@@ -16,6 +16,7 @@ from .song_identity import fill_from_audio, FIELDS
 from .song_export import export_song_folder
 from .validation import validate
 from .model import ChartError
+from .dense_review import reduce_dense_difficulties
 
 
 def fingerprint(path, cache=None):
@@ -91,7 +92,7 @@ def planned_song_info_changes(row,metadata):
     return [] if reuse else changes
 
 
-def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None):
+def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False):
     path=Path(path).resolve()
     row={'path':str(path),'errors':[],'warnings':[],'changes':[],'metadata':{k:v for k,v in (metadata or {}).items() if k in FIELDS},'audio':str(audio) if audio else '','song':None,'hashes':{}}
     try:
@@ -137,6 +138,10 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
         # Renaming tools prefix "1. ", "3." to Artist/Title; remove them (manual edits below still win).
         from .song_identity import clean_track_numbers
         row['metadata'],prefix_changes=clean_track_numbers(row['metadata'])
+        from .song_identity import reconcile_folder_identity
+        if metadata is None:
+            row['metadata'],identity_changes,identity_warnings=reconcile_folder_identity(row['metadata'],path.parent.name)
+            row['changes']+=identity_changes;row['warnings']+=identity_warnings
         if prefix_changes:
             row['changes']+=prefix_changes
             row['warnings'].append('Removed track-number prefix: '+'; '.join(str(c['field'])+': '+repr(c['from'])+' -> '+repr(c['to']) for c in prefix_changes))
@@ -220,6 +225,16 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             if not any(clean.tracks.values()):row['errors'].append('Cleanup would leave no playable guitar notes')
             row['warnings']+=song.warnings
             row['warnings']+=['All guitar difficulties are cleaned. Forced notes are kept as TheGHOST flips (set its HOPO measure to 2.95); tap notes become forced HOPOs; open notes are removed.','Other instrument chart sections and artwork are not included.','Metadata values require your verification; structural checks cannot prove factual correctness.']
+        # Opt-in only: reduce over-limit tracks in a separate export working copy.
+        # The source Song and MIDI/chart files stay unchanged. Keep the normal
+        # GH3 audit as the final gate before any output is written.
+        excessive={d:len(ns) for d,ns in clean.tracks.items() if len(ns)>3500}
+        if excessive and reduce_dense:
+            repairs=reduce_dense_difficulties(clean,max_gems=3400)
+            row['changes']+=repairs
+            row['warnings'].append('Reviewed Wii note-density reduction changes playable note patterns and HOPO behavior; compare the test export with the original in TheGHOST and Dolphin.')
+        elif excessive:
+            row['errors'].append('GH3 Wii fret gems over 3500: '+', '.join(f'{d} {n}' for d,n in excessive.items())+'. Enable reviewed dense-track test conversion, then inspect the proposed changes.')
         row['song']=clean if not row['errors'] else None
     except Exception as exc:row['errors'].append(str(exc))
     return row

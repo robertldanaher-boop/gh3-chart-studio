@@ -1,3 +1,11 @@
+# 0.18.19 — Reviewed Wii note-density test conversion and metadata validation
+
+- Added a default-OFF **Allow reviewed high-note-count Wii test conversion** option. Scans now flag guitar difficulties exceeding 3,500 fret gems; when explicitly enabled, the program creates an altered working copy capped at 3,400 gems and records before/after counts. Whole simultaneous chords are retained or removed together, original note ticks/BPM and audio stay unchanged, and orphaned forced-note markers are removed. Gameplay density and Star Power coverage WILL change; review in TheGHOST and Dolphin before acceptance.
+- Extended targeted rechecking and the isolated compatibility-test export to include these density conversions. Dedicated sibling output is now `GH3 Compatibility Test v0.18.19`; originals are never overwritten.
+- Correct only a demonstrably reversed artist/title pair where both source values match the opposite parts of an `Artist - Title` song-folder name exactly. Preserve manual song-info edits. Invalid Unicode replacement characters are reported for manual correction; no unreliable guess about original characters.
+- Added focused tests for deterministic density reduction, default-blocking/explicit opt-in, source preservation and metadata review. Do not claim GH3 Wii safety solely from the approximate threshold; real-game validation still needed.
+- All runtime/package/documentation versions updated for Windows installer build.
+
 # 0.18.18 — Deep subfolder discovery diagnostics
 
 - Explicitly verifies nested song collections through seven or more subdirectory levels with a regression test covering several packs and unrelated files. The scanner already uses recursive os.walk; this patch does not impose or remove a depth limit.
