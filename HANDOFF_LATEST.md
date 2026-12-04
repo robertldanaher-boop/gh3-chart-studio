@@ -1,3 +1,13 @@
+# GH3 Chart Studio v0.18.22 — Desktop output folder correction (December 4, 2026)
+
+The user selected `C:\\Users\\BobD\\Desktop` as the scan root, and found exports mistakenly in `C:\\Users\\BobD\\GH3 Cleaned Output\\Desktop`. They expected a visible output folder **on the Desktop**. Root cause: v0.18.20 default `root.parent / 'GH3 Cleaned Output' / root.name` assumes root is a named collection subfolder; for Desktop as root, root.parent is the home directory.
+
+Implemented `CleanerPanel.default_export_destination`: Desktop source root -> `Desktop/GH3 Cleaned Output/Desktop`, while `Desktop/Puppetz 1` source -> `Desktop/GH3 Cleaned Output/Puppetz 1`. Four-fret and compatibility test exports follow same behavior. Normal output remains outside source; exceptional Desktop output is allowed only beneath specifically named GH3 output category and a child name through shared `cleaner.safe_export_destination`. Desktop scans omit generated output folders (prevent self-reimport); source files unchanged. Tests in `tests/test_focused_workspace.py` and `tests/test_cleaner.py` cover default location, actual export, safe-path gate and rescan exclusion.
+
+**Important:** CI must pass and the ZIP artifact be verified before delivery. v0.18.21 introduced a versioned Python source ZIP usable via `START_WINDOWS.cmd`; EXE remains unsigned and Chrome previously blocked v0.18.20. Do not require Azure/cloud signing or suggest bypassing the browser. User requires a direct verified ZIP download link with every update. The user can also manually select an outside-source export path.
+
+---
+
 # GH3 Chart Studio v0.18.21 — Portable Python package restored (December 4, 2026)
 
 User's Chrome newly blocked an unsigned Inno Setup EXE for v0.18.20. There is NO Azure account, and user prefers returning to the original non-installer workflow rather than requiring cloud signing. Do **not** force Azure, pretend code is signed, or suggest bypassing Safe Browsing.

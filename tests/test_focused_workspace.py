@@ -58,6 +58,25 @@ def test_guided_medium_preserves_sustain_and_compares_exact_source(tmp_path,app)
     w.close()
 
 
+def test_desktop_root_exports_on_desktop_without_overwriting_source(tmp_path,app):
+    desktop=tmp_path/'Desktop'
+    source=fixture(desktop/'Puppetz 1'/'Tier 1'/'Artist - Song')
+    w=Window()
+    w.start_guided('clean',desktop);wait(w)
+    panel=w.cleaner
+    dest=desktop/'GH3 Cleaned Output'/'Desktop'
+    assert Path(panel.output_path.text())==dest
+    assert panel.default_export_destination()==dest
+    panel.approve.setChecked(True)
+    panel.export_button.click();wait(w)
+    assert (dest/'Artist - Song †'/'notes.chart').exists()
+    assert (dest/'cleanup_summary.json').exists()
+    assert source.exists()
+    panel.scan(desktop);wait(w)
+    assert len(panel.rows)==1  # generated GH3 output never becomes source
+    w.close()
+
+
 def test_collection_exports_are_nested_under_parent_pack_name(tmp_path,app):
     pack=tmp_path/'Puppetz 1'
     fixture(pack/'Tier 1'/'Artist - Song')

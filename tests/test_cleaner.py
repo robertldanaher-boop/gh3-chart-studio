@@ -18,6 +18,21 @@ def fixture(folder,metadata=None,tracks=None):
     return folder/'notes.chart'
 
 
+def test_desktop_scan_ignores_existing_export_and_safe_destination(tmp_path):
+    from gh3studio.cleaner import safe_export_destination
+    root=tmp_path/'Desktop'
+    source=fixture(root/'Collection'/'Track')
+    created=root/'GH3 Cleaned Output'/'Desktop'
+    fixture(created/'Previously Exported')
+    rows=scan_charts(root)
+    assert len(rows)==1 and rows[0]['path']==str(source)
+    assert safe_export_destination(root,created)
+    assert not safe_export_destination(root,root/'Collection'/'Track'/'out')
+    assert not safe_export_destination(root,root)
+    assert not safe_export_destination(root,root/'GH3 Cleaned Output')
+    assert not safe_export_destination(root/'Collection',root/'Collection'/'out')
+
+
 def test_recursive_export_all_difficulties_without_inventing_medium(tmp_path):
     source=tmp_path/'sources';path=fixture(source/'one');fixture(source/'sub'/'two')
     before={str(p):fingerprint(p) for p in source.rglob('*') if p.is_file()}

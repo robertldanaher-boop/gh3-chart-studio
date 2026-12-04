@@ -187,7 +187,7 @@ class CleanerPanel(QWidget):
         """One collection folder per selected source; never merge separate packs."""
         if self.root is None:return None
         category='GH3 Four Fret Output' if self.four_fret else 'GH3 Cleaned Output'
-        return self.root.parent/category/self.root.name
+        return (self.root/category/self.root.name if self.root.name.casefold()=='desktop' else self.root.parent/category/self.root.name)
 
     def browse(self):
         path=QFileDialog.getExistingDirectory(self,'Choose a song folder or parent directory')
@@ -347,7 +347,8 @@ class CleanerPanel(QWidget):
         if not self.approve.isChecked():self.status.setText('Check the review approval above, then use the export button.');return
         if not self.output_path.text().strip():self.status.setText('Set an output folder using Change output folder.');return
         output=Path(self.output_path.text().strip()).resolve()
-        if self.root and (output==self.root or output.is_relative_to(self.root)):
+        from .cleaner import safe_export_destination
+        if self.root and not safe_export_destination(self.root,output):
             self.status.setText('Cannot start: output must be outside the scanned source folder. Change output folder above.');return
         checked=[row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked]
         blocked=[row for row in checked if row['errors'] or row['song'] is None]
@@ -390,7 +391,7 @@ class CleanerPanel(QWidget):
         blocked=[row for row in candidates if row['errors'] or row['song'] is None]
         if blocked:
             self.show_blocked(blocked,len(candidates)-len(blocked));return
-        destination=self.root.parent/'GH3 Compatibility Test v0.18.20'/self.root.name
+        destination=(self.root if self.root.name.casefold()=='desktop' else self.root.parent)/'GH3 Compatibility Test v0.18.22'/self.root.name
         self.export_to(destination,selected_rows=candidates)
 
     def export_to(self,path,skip_blocked=False,selected_rows=None):
@@ -400,7 +401,8 @@ class CleanerPanel(QWidget):
         selected=[row for row in selected if row not in skipped]
         if not selected:self.status.setText('Check at least one song.');return
         path=Path(path).resolve()
-        if path==self.root or path.is_relative_to(self.root):self.status.setText('Cannot start: output must be outside the scanned source folder. Change output folder above.');return
+        from .cleaner import safe_export_destination
+        if not safe_export_destination(self.root,path):self.status.setText('Cannot start: output must be outside source, or inside the dedicated GH3 output folder on Desktop.');return
         self.owner.goal='orange' if self.four_fret else 'clean';self.steps.set_step(2)
         self.status.setText(f'Starting cleanup of {len(selected)} checked songs. Output: {path}')
         def ready(results):

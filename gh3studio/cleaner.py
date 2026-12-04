@@ -240,6 +240,26 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
     return row
 
 
+
+
+def safe_export_destination(root,destination):
+    """Keep normal exports outside source, with a narrow Desktop exception.
+
+    Selecting Desktop as a whole collection should put generated output on
+    Desktop, but only within a dedicated GH3 output directory. Never permit
+    arbitrary output inside source song trees.
+    """
+    root=Path(root).resolve()
+    destination=Path(destination).resolve()
+    if destination==root:return False
+    if not destination.is_relative_to(root):return True
+    if root.name.casefold()!='desktop':return False
+    relative=destination.relative_to(root)
+    return bool(relative.parts and relative.parts[0].casefold() in
+                ('gh3 cleaned output','gh3 four fret output','gh3 compatibility test v0.18.22')
+                and len(relative.parts)>=2)
+
+
 def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None):
     root=Path(root).resolve()
     if not root.is_dir():raise ChartError('Choose a song folder or parent directory')
@@ -252,6 +272,11 @@ def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,
     # avoids constructing Path/stat objects for unrelated audio and artwork.
     for directory, _subdirs, filenames in os.walk(root,followlinks=False):
         if cancel():break
+        # The special Desktop export destination sits below a broad scan root;
+        # skip generated output directories to avoid scanning our own exports.
+        if Path(directory)==root and root.name.casefold()=='desktop':
+            omitted={'gh3 cleaned output','gh3 four fret output'}
+            _subdirs[:]=[name for name in _subdirs if name.casefold() not in omitted and not name.casefold().startswith('gh3 compatibility test v')]
         folder=Path(directory)
         visited_directories+=1
         deepest_directory=max(deepest_directory,len(folder.relative_to(root).parts))
@@ -287,7 +312,7 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
     """Export rows; `skipped` rows (blocked songs the user chose to skip) are logged
     and reported with their reason, without an export attempt or traceback."""
     root=Path(source_root).resolve();dest=Path(destination).resolve()
-    if dest==root or dest.is_relative_to(root):raise ChartError('Choose an output directory outside the scanned source tree')
+    if not safe_export_destination(root,dest):raise ChartError('Choose an output directory outside the scanned source tree, or the dedicated GH3 output folder on Desktop')
     dest.mkdir(parents=True,exist_ok=True)
     log_path=dest/'cleanup.log'
     def log(message):

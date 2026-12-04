@@ -1,3 +1,10 @@
+# 0.18.22 — Correct output destination when Desktop is scanned
+
+- When the selected source collection itself is Desktop, cleaned output now defaults to `Desktop/GH3 Cleaned Output/Desktop/` instead of incorrectly using `<user profile>/GH3 Cleaned Output/Desktop/`. A collection selected *inside* Desktop still defaults to `Desktop/GH3 Cleaned Output/<collection>/`.
+- The Desktop-only exception permits output inside the dedicated GH3 Cleaned/Four Fret/Compatibility Test output folder while refusing arbitrary export destinations inside the scanned source tree. The scanner explicitly skips generated GH3 output folders when scanning Desktop to avoid importing its own previous exports.
+- New GUI and backend regression tests cover Desktop default path, successful export, original-source preservation, rescanning without duplicate generated charts, and safe-path restrictions. Existing custom destinations outside the scanned root still work.
+- Python ZIP continues to be built and uploaded alongside the optional unsigned EXE. Do not advise bypassing Chrome download warnings.
+
 # 0.18.21 — Restore Python ZIP alongside optional Windows installer
 
 - Every Windows CI build now produces a `GH3ChartStudio-Python-<version>.zip` archive containing the tracked app source, `START_WINDOWS.cmd`, requirements and supporting assets. Unzip and run `START_WINDOWS.cmd`; Python 3.11 x64 is bootstrapped as before. This avoids requiring a separately downloaded unsigned installer EXE.
