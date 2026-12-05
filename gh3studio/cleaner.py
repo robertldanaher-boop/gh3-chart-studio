@@ -495,78 +495,86 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
         finally:
             for pending in futures:pending.cancel()
 
+    # Store results by discovered index. A failed process pool must never force
+    # already completed songs through parsing/hash calculation a second time.
+    results_by_index={}
+    completed_in_process=0
     if processes:
-        from concurrent.futures import ProcessPoolExecutor
+        from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED
         from concurrent.futures.process import BrokenProcessPool
         import pickle
-        count=workers or process_workers()
+        count=min(workers or process_workers(),max(1,len(groups)))
+        pool=None
+        failed=False
         try:
-            # Python 3.11 does not provide a public API to force-stop a stuck
-            # ProcessPoolExecutor. Use a bounded result wait, then terminate the
-            # workers before falling back to threads. Never block startup forever.
-            from concurrent.futures import TimeoutError as FutureTimeout
-            pool=ProcessPoolExecutor(max_workers=min(count,max(1,len(groups))),mp_context=_worker_context())
-            broken=False
-            try:
-                futures=[]
-                for item in groups:
-                    if cancel():break
-                    futures.append(pool.submit(_inspect_group_in_process,item,inspect_options,_cache_entries_for(item[0],fingerprint_cache)))
-                def unpack(value):
-                    row,entries=value
+            pool=ProcessPoolExecutor(max_workers=count,mp_context=_worker_context())
+            pending={}
+            for index,item in enumerate(groups):
+                if cancel():break
+                future=pool.submit(_inspect_group_in_process,item,inspect_options,
+                                   _cache_entries_for(item[0],fingerprint_cache))
+                pending[future]=index
+            # An overall 45-second no-progress watchdog, reset on every
+            # successful completion, avoids N*45 seconds of cumulative stalls.
+            deadline=time.monotonic()+45
+            while pending and not cancel():
+                remaining=deadline-time.monotonic()
+                if remaining<=0:raise TimeoutError('No inspection worker completed within 45 seconds')
+                finished,_=wait(tuple(pending),timeout=remaining,return_when=FIRST_COMPLETED)
+                if not finished:raise TimeoutError('No inspection worker completed within 45 seconds')
+                for future in finished:
+                    index=pending.pop(future)
+                    row,entries=future.result()
                     if fingerprint_cache is not None:fingerprint_cache.update(entries)
-                    return row
-                # Only the process path has a bounded wait; local thread scanning
-                # retains its existing behavior. 45 seconds allows slow charts.
-                def collect_process():
-                    nonlocal done
-                    try:
-                        for (folder,_),future in zip(groups,futures):
-                            if future.cancelled():break
-                            try:value=future.result(timeout=45)
-                            except FutureTimeout as exc:
-                                raise TimeoutError('A chart inspection worker did not respond within 45 seconds') from exc
-                            row=unpack(value)
-                            progress(done,len(groups),str(folder))
-                            if row is not None:rows.append(row)
-                            done+=1
-                            if cancel():
-                                for pending in futures:pending.cancel()
-                    finally:
-                        for pending in futures:pending.cancel()
-                collect_process()
-                mode='processes';workers=min(count,max(1,len(groups)))
-            except BaseException:
-                broken=True
-                raise
-            finally:
-                if broken:
-                    # Emergency-only CPython 3.11 cleanup (public kill_workers
-                    # appears only in newer Python). Do not wait for hung workers.
-                    for process in list((getattr(pool,'_processes',None) or {}).values()):
-                        try:process.terminate()
+                    if row is not None:results_by_index[index]=row
+                    completed_in_process+=1
+                    progress(completed_in_process,len(groups),str(groups[index][0]))
+                    deadline=time.monotonic()+45
+            mode='processes';workers=count
+        except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,TimeoutError) as exc:
+            metrics['process_fallback']=f'{type(exc).__name__}: {exc}'
+            failed=True;processes=False
+        except BaseException:
+            failed=True
+            raise
+        finally:
+            if pool is not None:
+                if failed or cancel():
+                    # Python 3.11 has no public ProcessPoolExecutor termination
+                    # API. Emergency cleanup is the only use of _processes.
+                    for worker in list((getattr(pool,'_processes',None) or {}).values()):
+                        try:worker.terminate()
                         except (OSError,ValueError):pass
                     pool.shutdown(wait=False,cancel_futures=True)
                 else:pool.shutdown(wait=True)
-
-        except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,TimeoutError) as exc:
-            metrics['process_fallback']=f'{type(exc).__name__}: {exc}'
-            rows.clear();done=0;processes=False
-    if not processes:
-        workers=workers if workers and mode=='threads' and not metrics.get('process_fallback') else scan_workers()
-        def one(item):
-            return None if cancel() else _inspect_group(item,inspect_options,fingerprint_cache)
-        if workers==1 or len(groups)<2:
-            for (folder,_),item in zip(groups,groups):
-                row=one(item)
-                progress(done,len(groups),str(folder))
-                if row is not None:rows.append(row)
-                done+=1
+    if not processes and not cancel():
+        # Preserve the finished results across a broken pool and only retry the
+        # missing chart folders. Threaded work keeps deterministic output order.
+        from concurrent.futures import ThreadPoolExecutor
+        missing=[i for i in range(len(groups)) if i not in results_by_index]
+        workers=scan_workers() if metrics.get('process_fallback') else (workers or scan_workers())
+        def one(index):
+            return None if cancel() else _inspect_group(groups[index],inspect_options,fingerprint_cache)
+        if workers==1 or len(missing)<2:
+            for index in missing:
                 if cancel():break
+                row=one(index)
+                if row is not None:results_by_index[index]=row
+                progress(len(results_by_index),len(groups),str(groups[index][0]))
         else:
-            from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=workers,thread_name_prefix='gh3-scan') as pool:
-                collect([pool.submit(one,item) for item in groups],lambda row:row)
+                pending={pool.submit(one,index):index for index in missing}
+                for index in missing:
+                    if cancel():
+                        for future in pending:future.cancel()
+                        break
+                    future=next(f for f,i in pending.items() if i==index)
+                    row=future.result()
+                    if row is not None:results_by_index[index]=row
+                    progress(len(results_by_index),len(groups),str(groups[index][0]))
+    rows=[results_by_index[i] for i in sorted(results_by_index)]
+    done=len(rows)
+    metrics['process_completed_before_fallback']=completed_in_process if metrics.get('process_fallback') else 0
     stage={}
     for row in rows:
         for key,value in (row.get('timing') or {}).items():stage[key]=round(stage.get(key,0)+value,3)

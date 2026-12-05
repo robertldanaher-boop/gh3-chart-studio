@@ -1,4 +1,4 @@
-"""0.18.29: multi-core scanning, parallel export, timing, keep original audio."""
+"""0.18.32: multi-core scanning, parallel export, timing, keep original audio."""
 import os
 import re
 import time
@@ -128,9 +128,8 @@ def test_worker_uses_real_pythonw_not_venv_redirector(tmp_path, monkeypatch):
 def test_stuck_process_worker_is_terminated_then_falls_back(tmp_path,monkeypatch):
     root=pack(tmp_path/'pack',SONGS)
     class NeverReturns:
-        def result(self,timeout=None):
-            assert timeout==45
-            raise concurrent.futures.TimeoutError()
+        def result(self,timeout=None):raise concurrent.futures.TimeoutError()
+        def __hash__(self):return id(self)
         def cancelled(self):return False
         def cancel(self):return True
     class Worker:
@@ -145,9 +144,50 @@ def test_stuck_process_worker_is_terminated_then_falls_back(tmp_path,monkeypatch
         def shutdown(self,wait=True,cancel_futures=False):
             self.calls.append((wait,cancel_futures))
     monkeypatch.setattr(concurrent.futures,'ProcessPoolExecutor',StalledPool)
+    # No completion at all: watchdog reports timeout, no unbounded blocking.
+    monkeypatch.setattr(concurrent.futures,'wait',lambda *args,**kwargs:(set(),set(args[0])))
     metrics={}
     expected=inspect_groups(discover_charts(root),processes=False,workers=2)
     actual=inspect_groups(discover_charts(root),processes=True,workers=2,scan_metrics=metrics)
     assert comparable(actual)==comparable(expected)
     assert worker.terminated and pools[0].calls==[(False,True)]
     assert metrics['parallel']=='threads' and 'within 45 seconds' in metrics['process_fallback']
+
+
+def test_process_fallback_preserves_completed_rows(tmp_path,monkeypatch):
+    """Finish out of order, then lose a worker. Retry only the missing source."""
+    root=pack(tmp_path/'pack',SONGS)
+    groups=discover_charts(root)
+    expected=inspect_groups(groups,processes=False,workers=2)
+    seen=[]
+    class FakeFuture:
+        def __init__(self,index):self.index=index
+        def result(self):return cleaner._inspect_group_in_process(groups[self.index],None,{})
+        def cancel(self):pass
+    class FakeWorker:
+        def terminate(self):pass
+    class FakePool:
+        def __init__(self,*args,**kwargs):self._processes={1:FakeWorker()}
+        def submit(self,fn,item,options,cache):
+            index=next(i for i,g in enumerate(groups) if g==item)
+            return FakeFuture(index)
+        def shutdown(self,**kwargs):pass
+    step=[0]
+    def fake_wait(futures,timeout,return_when):
+        step[0]+=1
+        if step[0]==1:
+            return {next(f for f in futures if f.index==2)},set()
+        return set(),set(futures)
+    monkeypatch.setattr(concurrent.futures,'ProcessPoolExecutor',FakePool)
+    monkeypatch.setattr(concurrent.futures,'wait',fake_wait)
+    original=cleaner._inspect_group
+    def tracked(item,options,cache):
+        seen.append(item[0])
+        return original(item,options,cache)
+    monkeypatch.setattr(cleaner,'_inspect_group',tracked)
+    metrics={}
+    actual=inspect_groups(groups,processes=True,workers=2,scan_metrics=metrics)
+    assert comparable(actual)==comparable(expected)
+    assert metrics['process_completed_before_fallback']==1
+    assert len(seen)==4  # 1 process result plus 3 threaded retries
+    assert metrics['parallel']=='threads'

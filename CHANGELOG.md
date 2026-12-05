@@ -1,3 +1,11 @@
+# 0.18.32 — Completion-order process scanning and partial-result recovery
+
+- Collect process results in completion order, then return results in deterministic original folder order. A single long-running chart no longer blocks progress for finished songs.
+- Reset a 45-second no-progress deadline only when a real worker finishes: avoids cumulative 45-second waits for each stalled file.
+- On a broken or stalled process pool, terminate outstanding workers and inspect only unfinished song folders using threads. Preserve already-finished rows and source hash cache entries.
+- Record `process_completed_before_fallback` in scan metrics for performance diagnostics.
+- Add regression coverage for a simulated stalled pool and out-of-order partial completion. CI must validate release; persistent SQLite caching, skip-unchanged exports, and adaptive throughput benchmarks remain future milestones.
+
 # 0.18.31 — Bound multi-core scans and cache verified startup tests
 
 - Adds a 45-second maximum wait per worker result in the Python 3.11 process-pool scan. If a worker freezes, terminates outstanding worker processes and safely retries the scan with threads; logs the reason. An explicit regression simulates a hung pool without actually delaying the tests.
