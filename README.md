@@ -1,4 +1,4 @@
-# GH3 Chart Studio 0.18.11 — Wii chart workshop
+# GH3 Chart Studio 0.18.34 (review branch) — Wii chart workshop
 
 **Streamlined workspace:** Home → Prepare my songs. Choose chart or folder from one toolbar, review, then export. Clean only is the secondary option when you want to retain existing difficulty choices. [Windows steps](docs/M13_RELEASE.md).
 
@@ -24,6 +24,18 @@ Prepare existing authored song folders for GH3 Wii, or create a challenging
 four-fret Medium from Expert/Hard. The primary interface has **Home**, **Clean only** and **Prepare songs**. Audio generation and pattern tools remain under
 **Tools in reserve**; they are not part of the main workflow.
 
+## Choose a download format
+
+- **Recommended while browser warnings affect unsigned installers:** Download
+  `GH3ChartStudio-Python-<version>.zip`, extract all files, and double-click
+  `START_WINDOWS.cmd` inside the `GH3 Chart Studio` folder.
+- The Python ZIP is not a prebuilt EXE. It uses Python 3.11 x64 and the pinned
+  environment installer already included in this project; internet may be
+  required for initial dependencies. No Azure account is necessary.
+- The optional `GH3ChartStudio-Setup-<version>.exe` is currently **unsigned**.
+  A successful CI build does not mean it will pass Chrome Safe Browsing.
+  Do not bypass a dangerous-download warning just to use the installer.
+
 ## Start on Windows 10/11 x64
 
 1. Close the old application. Extract the complete ZIP into a new writable folder.
@@ -37,6 +49,14 @@ four-fret Medium from Expert/Hard. The primary interface has **Home**, **Clean o
 See [0.7.3 Windows test steps](docs/M7_3_WINDOWS_GUIDE.md), including small-window,
 playback, export and reserved-tool checks. Setup failures are recorded in
 `start_windows.log` and `startup_bootstrap.log`.
+
+## GH3 Wii import format and compatibility
+
+TheGHOST imports `notes.chart` or MIDI, but the output for Guitar Hero III Wii should use **`notes.chart`**, `song.ogg` (full mix) and `song.ini`. GH3 Chart Studio **keeps MIDI as an input format** for sources that have only `notes.mid` and **does not export notes.mid**; a stale output MIDI is removed when re-exporting a song folder.
+
+On the review branch, exports also enforce the GH3 compatibility gate across **every included difficulty**: no Orange in Medium, no unsupported gameplay markers, only legacy-readable sections/end events, validated /4 output meter, and conservative note-count limits from the TheGHOST FAQ. Only valid `N 5` / `E *` HOPO flips are retained. Imported open/tap events or odd meters are **not silently assumed playable**. In Clean/Prepare workspaces, optional reviewed SysEx and odd-meter compatibility changes are available for otherwise blocked songs.
+
+A green automated test run is **not** proof that the finished GH3 Wii ISO plays. Follow the [GH3 Wii / TheGHOST acceptance checklist](docs/GH3_WII_ACCEPTANCE_CHECKLIST.md) and test in Dolphin. All new changes are unreleased until the review branch is approved.
 
 ## Clean existing songs
 

@@ -41,7 +41,7 @@ def _open_midi(path):
                                             'they were read as 127, as Clone Hero and Moonscraper do.')
 
 
-def read_midi(path, phrase_mode='modern'):
+def read_midi(path, phrase_mode='modern', *, strip_guitar_sysex=False):
     mid, clip_warning = _open_midi(path)
     if mid.type == 2 or mid.ticks_per_beat <= 0: raise ChartError('Only synchronous PPQ MIDI type 0/1 is supported')
     song = Song(resolution=mid.ticks_per_beat)
@@ -52,6 +52,7 @@ def read_midi(path, phrase_mode='modern'):
     if guitar_kind not in ('PART GUITAR', 'T1 GEMS'):
         song.warnings.append(f'No lead guitar track; used {names[guitar_index]} instead.')
     overlaps = 0
+    stripped_sysex=[]
     for track_index, track in enumerate(mid.tracks):
         absolute = 0
         name = names[track_index]
@@ -92,7 +93,9 @@ def read_midi(path, phrase_mode='modern'):
                     start = active.pop(key)
                     spans.append((start,msg.note,absolute-start))
             elif guitar and msg.type=='sysex':
-                raise ChartError('Guitar SysEx mechanics are unsupported in this version')
+                if not strip_guitar_sysex:
+                    raise ChartError('Guitar SysEx mechanics are unsupported. Enable the reviewed SysEx removal option in Clean songs to discard these markers without changing guitar note positions.')
+                stripped_sysex.append((absolute, bytes(msg.data).hex()))
         if guitar and active:
             # A note still sounding when the track ends: end it at the track end.
             for key,start in active.items():
@@ -119,6 +122,9 @@ def read_midi(path, phrase_mode='modern'):
             if modern_sp:
                 for diff in song.tracks:
                     song.phrases.setdefault(diff,[]).extend(modern_sp)
+    if stripped_sysex:
+        samples=', '.join(f'tick {tick} [{data[:24]}]' for tick,data in stripped_sysex[:3])
+        song.warnings.append(f'Reviewed SysEx cleanup: removed {len(stripped_sysex)} unsupported guitar MIDI SysEx messages ({samples}). Playable note positions and tempo were not moved. Forced HOPO, tap, or other special gameplay intent carried by these messages may be lost; verify in TheGHOST/Dolphin.')
     if overlaps:song.warnings.append(f'{overlaps} overlapping MIDI notes on the same fret were ended where the next one starts.')
     song.tempos = sorted(set(tempos)) or song.tempos
     song.signatures = sorted(set(signatures)) or song.signatures

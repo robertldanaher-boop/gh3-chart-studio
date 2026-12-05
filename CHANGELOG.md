@@ -1,3 +1,168 @@
+# 0.18.34 — Efficient distribution of persistent hashes to worker processes
+
+- Index cached file fingerprints by their ancestor song folders in one pass before submitting process-scan jobs. The prior per-song scan filtered every entry in the cache again, creating O(song count × cached files) overhead after persistent caching.
+- Preserves nested folder hash routing, deterministic collection ordering, thread fallback, and export-time rehashing. No chart/audio conversion changes.
+- Adds regression test for ancestor-folder routing and exact parity with existing hash selection.
+- Await Windows CI verification and Python ZIP artifact before distribution.
+
+# 0.18.33 — Persistent source fingerprint cache for repeat song scans
+
+- Added bounded per-user SQLite SHA-256 fingerprint cache (max 50,000 entries). Unchanged chart/audio files can reuse previously calculated hashes across app launches; stat signatures include device, inode, size, mtime and ctime.
+- User profile location: %LOCALAPPDATA%/GH3ChartStudio/fingerprints.sqlite3 on Windows. Falls back to an ordinary in-memory dictionary when database access fails. GH3_DISABLE_DISK_CACHE=1 disables persistence.
+- Cache stores only file paths, signatures and SHA-256 hex digests. It never deserializes arbitrary charts or exports and never bypasses export-time file hashing.
+- Both Prepare Songs and Clean Only share the existing collection-session cache; scan completion writes new hashes to SQLite. Added regression tests for cross-instance hits, source changes, corrupt database recovery, and safe opt-out.
+- This is the first phase of persistent indexing: parsed chart objects and metadata still undergo reinspection; persistent full-song analysis caching and skip-unchanged exports are not implemented. Check Windows CI and measure time saved before claiming improved throughput.
+
+# 0.18.32 — Completion-order process scanning and partial-result recovery
+
+- Collect process results in completion order, then return results in deterministic original folder order. A single long-running chart no longer blocks progress for finished songs.
+- Reset a 45-second no-progress deadline only when a real worker finishes: avoids cumulative 45-second waits for each stalled file.
+- On a broken or stalled process pool, terminate outstanding workers and inspect only unfinished song folders using threads. Preserve already-finished rows and source hash cache entries.
+- Record `process_completed_before_fallback` in scan metrics for performance diagnostics.
+- Add regression coverage for a simulated stalled pool and out-of-order partial completion. CI must validate release; persistent SQLite caching, skip-unchanged exports, and adaptive throughput benchmarks remain future milestones.
+
+# 0.18.31 — Bound multi-core scans and cache verified startup tests
+
+- Adds a 45-second maximum wait per worker result in the Python 3.11 process-pool scan. If a worker freezes, terminates outstanding worker processes and safely retries the scan with threads; logs the reason. An explicit regression simulates a hung pool without actually delaying the tests.
+- Limits spawned process count to available song folders for small selections, avoiding needless child interpreter processes. Keeps real multi-core scanning for large packs and real venv Windows CI coverage.
+- START_WINDOWS.cmd no longer executes the entire 450+ test suite on every unchanged launch: after a complete successful run, it stores a hash of app code, test code, dependency lock, Python runtime and installed packages. Any changed source/test/dependency invalidates the verification; install/repair and GH3_RUN_TESTS=1 still force full verification.
+- New tests cover source-hash invalidation and the hung-worker fallback. The user’s original files, chart output, and audio encoding are not modified. GitHub CI plus real Windows testing required before calling v0.18.31 verified.
+
+# 0.18.30 — Multi-core scanning now works when started from START_WINDOWS.cmd
+
+- **Root cause of the 0.18.29 test failure.** The app runs from its `.venv`, whose `pythonw.exe` only redirects to the real Python. Python's multiprocessing can't start workers through that redirector (CPython bpo-35797), so scan workers died and every scan quietly used threads instead of several CPU cores. Workers now start from the real Python's `pythonw.exe` (still no console windows).
+- Windows CI now also runs the multi-core tests from a virtual environment and requires real worker processes there; that step reproduced the failure before this fix.
+- If multi-core scanning is ever unavailable, the scan status line now says why.
+
+# 0.18.29 — Windows startup tolerates documented process-scan fallback
+
+- Fixes user-reported startup test failure on Windows Python 3.11.9: `test_process_inspection_matches_threads_and_shares_hashes` expected `parallel=processes` unconditionally even when the application correctly fell back to threads after a process-start failure.
+- Test still requires identical song inspection results, shared hash-cache entries, and correct two-worker multiprocess metrics when processes succeed; it accepts `parallel=threads` **only** when a nonempty `process_fallback` diagnostic explains why processes could not run.
+- Keeps real production scanner behavior intact, including safe fallback to threads. Regression for explicitly blocked process creation remains in place.
+- The user supplied a local Windows startup log showing 451 passed, 1 failed, 1 skipped. CI status for this new version must be checked before sharing its archive.
+
+# 0.18.28 — Several song sources, duplicate songs kept once, audio plan per song
+
+- **Several sources in one review.** "Add another source folder…" adds more song folders to the current review; dropping several folders at once scans them all. Every source is searched with all its subfolders. A folder inside another selected folder is counted once. Already-searched sources aren't searched again when you add one.
+- **Output per source.** With several sources, the output folder holds one subfolder per source (for example `GH3 Cleaned Output\Pack A\…` and `GH3 Cleaned Output\Pack B\…`), each with its own cleanup.log. One source works exactly as before.
+- **Duplicate songs are kept once.** A song is a duplicate when its files are byte-identical to another's, or when artist and title match (ignoring case, spacing and punctuation). The copy kept is the first one that's ready to export, in source order. Duplicates are unchecked and shown as "Duplicate · skipped (…)"; a new "Duplicates" filter lists them. Check one to export it anyway. Unchecked duplicates are written to cleanup.log as SKIPPED with the reason, so every scanned song is accounted for.
+- **Audio plan per song.** Each song's details now say whether its audio will be copied as-is or re-encoded, and why (not Ogg Vorbis, several tracks mixed, timing silence added, or tag rewriting turned on). Re-encoding only happens in those cases while "Keep original song audio" is on (the default since 0.18.27).
+
+# 0.18.27 — Multi-core scans, parallel export, keep original audio
+
+- **Scans use more CPU cores.** Collections of 12 or more songs are checked in separate worker processes (up to 8, one fewer than the CPU's thread count), so chart reading is no longer limited to one core. Smaller scans keep using threads, because starting processes takes about a second. If worker processes can't start, the scan falls back to threads and the scan report says why. Workers run with pythonw.exe, so no console windows appear.
+- **Export runs several songs at once** (up to 6). Output folder names are chosen first, in song order, so same-named songs still get "(2)". cleanup.log stays in song order.
+- **Keep original song audio when possible** (new checkbox, on by default). An Ogg Vorbis recording that needs no timing change is copied byte-for-byte instead of re-encoded. Before, batch cleaning re-encoded almost every song just to rewrite its title/artist tags, which GH3 and TheGHOST don't read; each re-encode was slower and a second lossy encode. Turn the box off to re-encode and update tags as before. Audio is still re-encoded when it must be: MP3/WAV/FLAC/Opus sources, several instrument tracks mixed into one, added leading silence for timing, or a broken file recovered through FFmpeg.
+- **Timing.** Each exported song gets a TIMING line in cleanup.log (source check, audio and whether it was copied or encoded, chart/files, total), and the FINISHED line includes total seconds. Scan reports include time per stage (chart reading, audio checks, hashing, other) and how many songs ran at once.
+- The app's start files (`run_app.py`, `gh3studio/__main__.py`) load the interface only when run directly, so worker processes don't load Qt or open windows.
+- Edge case: a song that fails during export may leave its planned folder name unused, so a later same-named song in that batch can be "(2)" with no unnumbered folder.
+
+# 0.18.26 — Cancel, reuse scans across workspaces, faster checks
+
+- **Cancel next to the progress bar.** Any operation that can stop early (scans, re-checks, exports) now shows a Cancel button beside the progress bar at the bottom of the window. It changes to "Cancelling…" until the song in progress finishes. The Cancel buttons in each workspace still work.
+- **Cancelled scans say so.** A cancelled scan lists the songs it finished and says "Scan cancelled: N of M song folders checked" instead of looking complete.
+- **Switch workspaces without rescanning.** Prepare songs and Clean only now share one review session. After scanning a collection in one, opening the other checks the same songs there automatically without searching the folders again, and unchanged files are not re-read for hashing. Switching back keeps each workspace's results. Exports still re-read and verify every source file.
+- **Changing Prepare's source difficulty or sustain option** re-checks the songs already in the queue instead of rescanning the folder. Song details or audio you chose yourself are kept; everything else is re-detected as in a new scan.
+- **Faster inspection.** Songs are checked up to four at a time; results and their order are the same as checking one at a time. The scan report records how many ran at once.
+- Choosing a folder still does a fresh folder search, so new song folders are picked up.
+
+# 0.18.25 — Faster review queue
+
+- After a single-song recheck (Edit song details, choose audio or chart, timing review) or a compatibility-option change, only the changed songs' rows are updated. Before, the whole queue was rebuilt each time.
+- The selected song, scroll position, search and filter stay where they were. Before, the selection jumped back to the first song after a compatibility option was changed.
+- Check marks behave as before: a blocked song is unchecked, a song keeps your mark when its source is unchanged, and songs newly fixed by a compatibility option are checked for your review.
+- No change to scanning, cleanup, export, or original-file protection.
+
+# 0.18.24 — Agent-independent handoff and CI maintenance
+
+- Corrects outdated GUI test assertion after Home buttons were relabeled for clarity, using the new Prepare Songs label.
+- Adds a dedicated handoff README for Claude, Codex, and other agents with code locations, workflow, release expectations, safety constraints, and verified vs unverified outcomes.
+- User reported that hands-on Prepare Songs/cleanup testing is working as of December 4, 2026. This is user validation, not proof of GH3 Wii gameplay compatibility for every chart.
+- The v0.18.23 Windows CI run failed only due to a stale text expectation: 436 passed, 1 failed. Run CI for v0.18.24 before calling the new release verified.
+
+# 0.18.23 — Distinguish Prepare Songs and Clean Only
+
+- Home now presents two equally visible choice cards, clearly differentiating automatic four-fret Medium/three-fret Easy creation from compatibility cleaning without new difficulty patterns.
+- Prepare collection view explicitly identifies automatic Medium + Easy generation, the Expert/Hard source selector, and replacement only in exported copies.
+- Clean Only collection heading explicitly states it retains existing difficulties; both workflows continue to share the underlying reliable scan/review/export implementation.
+- Regression tests assert Home choices lead to distinct panels with mode-specific headings and source controls. No chart conversion or output logic changed.
+
+# 0.18.22 — Correct output destination when Desktop is scanned
+
+- When the selected source collection itself is Desktop, cleaned output now defaults to `Desktop/GH3 Cleaned Output/Desktop/` instead of incorrectly using `<user profile>/GH3 Cleaned Output/Desktop/`. A collection selected *inside* Desktop still defaults to `Desktop/GH3 Cleaned Output/<collection>/`.
+- The Desktop-only exception permits output inside the dedicated GH3 Cleaned/Four Fret/Compatibility Test output folder while refusing arbitrary export destinations inside the scanned source tree. The scanner explicitly skips generated GH3 output folders when scanning Desktop to avoid importing its own previous exports.
+- New GUI and backend regression tests cover Desktop default path, successful export, original-source preservation, rescanning without duplicate generated charts, and safe-path restrictions. Existing custom destinations outside the scanned root still work.
+- Python ZIP continues to be built and uploaded alongside the optional unsigned EXE. Do not advise bypassing Chrome download warnings.
+
+# 0.18.21 — Restore Python ZIP alongside optional Windows installer
+
+- Every Windows CI build now produces a `GH3ChartStudio-Python-<version>.zip` archive containing the tracked app source, `START_WINDOWS.cmd`, requirements and supporting assets. Unzip and run `START_WINDOWS.cmd`; Python 3.11 x64 is bootstrapped as before. This avoids requiring a separately downloaded unsigned installer EXE.
+- Existing Inno Setup installer is retained as an alternative, **not claimed to be signed**. No Azure account or signing credentials are required to produce or run the Python package. A successful GitHub test does not guarantee the EXE passes Chrome Safe Browsing.
+- GitHub Releases now attach both Python ZIP and EXE when a matching-version release workflow successfully completes. CI artifacts also contain a separate portable Python ZIP.
+- Source archives are constructed deterministically from Git-tracked files, never .venv or generated installer outputs. Do not bypass Chrome security warnings to obtain unsigned EXEs; prefer the ZIP while publisher signing is unresolved.
+
+# 0.18.20 — Organize exports by source collection folder
+
+- Default cleaned export destination is now `<source parent>/GH3 Cleaned Output/<source folder name>/`, not a shared flat `GH3 Cleaned Output` folder. For example, scanning `Puppetz 1` creates `GH3 Cleaned Output/Puppetz 1/<artist - song>/notes.chart`.
+- Default four-fret export similarly uses `GH3 Four Fret Output/<source folder name>/`. Isolated compatibility test export uses `GH3 Compatibility Test v0.18.20/<source folder name>/`.
+- Existing songs remain organized inside their own import folders (TheGHOST requires each song's notes.chart, song.ogg and song.ini together). The source songs remain unchanged. Explicit user-selected output paths are honored, with no forced renaming.
+- Added GUI regression for two distinct parent song collections and normal export contents; verify Windows CI before offering installer.
+
+# 0.18.19 — Reviewed Wii note-density test conversion and metadata validation
+
+- Added a default-OFF **Allow reviewed high-note-count Wii test conversion** option. Scans now flag guitar difficulties exceeding 3,500 fret gems; when explicitly enabled, the program creates an altered working copy capped at 3,400 gems and records before/after counts. Whole simultaneous chords are retained or removed together, original note ticks/BPM and audio stay unchanged, and orphaned forced-note markers are removed. Gameplay density and Star Power coverage WILL change; review in TheGHOST and Dolphin before acceptance.
+- Extended targeted rechecking and the isolated compatibility-test export to include these density conversions. Dedicated sibling output is now `GH3 Compatibility Test v0.18.19`; originals are never overwritten.
+- Correct only a demonstrably reversed artist/title pair where both source values match the opposite parts of an `Artist - Title` song-folder name exactly. Preserve manual song-info edits. Invalid Unicode replacement characters are reported for manual correction; no unreliable guess about original characters.
+- Added focused tests for deterministic density reduction, default-blocking/explicit opt-in, source preservation and metadata review. Do not claim GH3 Wii safety solely from the approximate threshold; real-game validation still needed.
+- All runtime/package/documentation versions updated for Windows installer build.
+
+# 0.18.18 — Deep subfolder discovery diagnostics
+
+- Explicitly verifies nested song collections through seven or more subdirectory levels with a regression test covering several packs and unrelated files. The scanner already uses recursive os.walk; this patch does not impose or remove a depth limit.
+- Counts visited directories, discovered chart candidates and maximum subfolder depth; displays the coverage in the scan summary and saves it to the existing diagnostic report.
+- Clearer collection-folder picker and help text; empty result explains that only unpacked .chart/.mid files are recognized (ZIP/.sng are not unpacked automatically).
+- Source files remain unchanged and full export integrity checks are preserved. Need Windows CI and a scan of the user's actual nested directory layout before claiming their missing songs are discovered.
+
+# 0.18.17 — Faster audio inspection and measured folder discovery
+
+- The scan inspects the main recording's audio format, metadata, sample rate, channels and frame count using one SoundFile handle, instead of opening the file again for tag filling and sf.info. Validation and SHA-256 source fingerprinting remain in place.
+- Recursive discovery uses os.walk to filter chart/MIDI filenames before resolving and statting them. Symlinks are excluded; the same chart-preference and ambiguity rules remain.
+- Scan metrics record discovery and inspection durations and appear in the completion status and saved scan report.
+- Added regression tests for scan metrics and single audio metadata/header inspection. Actual speed improvements need validation with a real Facelift Pack and Windows CI; TheGHOST/Dolphin acceptance remains pending.
+- Runtime, package, README, changelog, and handoff versioned together; no release until tests pass.
+
+# 0.18.16 — Avoid repeated large audio hashes during scan review
+
+- Review-session SHA-256 cache reuses verified digests for unchanged chart, song.ini and audio files after toggling compatibility options or rechecking a song. File identity, size, modification time and change time must match for reuse.
+- Export retains the strict uncached SHA-256 comparison and rejects any source changed since the scan. A new full scan clears the cache. First scan still reads each audio file once for hashing.
+- Added automated regression test for cached audio, invalidation, and export rejecting modified audio. Windows CI and real pack timing still need confirmation.
+- Further opportunities identified but intentionally not yet changed: duplicate opening of audio for tags/validation/samplerate; recursive walking of all files; per-option re-parsing of affected charts.
+
+# 0.18.15 — Targeted review instead of redundant full rescans
+
+- Toggling reviewed MIDI SysEx removal or reviewed odd-meter conversion now re-inspects **only affected song rows**, not the entire recursive source collection. The existing queue, normal export destination, filter and checked ready songs are preserved, and newly unblocked songs are checked for review.
+- Review approval resets on changed compatibility options so exporting still requires explicit approval. Full scan remains available when selecting a new source folder; changing Medium difficulty/source remains a deliberate full rescan.
+- Corrected isolated test-export folder label to `GH3 Compatibility Test v0.18.15`. Existing v0.18.14 test results remain separate.
+- Updates runtime version, package version, README, changelog and handoff. Run Windows GUI regressions and verify TheGHOST/Dolphin before release.
+
+# 0.18.14 — Fix Windows UI width regression in compatibility-test export
+
+- Moved the new Export reviewed fixes for testing button to its own compact row to prevent the crowded footer from widening the entire window. v0.18.13 CI failed nine 1024×700/wide-font GUI layout tests and generated no installer; v0.18.14 requires a fresh CI pass before distribution.
+- The compatibility-test export behavior remains: eligible reviewed songs only, outside the source and normal output collections. Published v0.18.11 remains unchanged while review continues.
+
+# 0.18.13 — Separate compatibility-test exports (review branch)
+
+- Added **Export reviewed fixes for testing** to Clean only and Prepare songs. It exports only checked, ready songs with explicitly reviewed guitar MIDI SysEx removal or odd-meter 4/4 changes to a separate sibling folder, `GH3 Compatibility Test v0.18.13`; normal export destination and other selected songs are not affected.
+- The test export still requires review approval and retains normal source immutability, scan fingerprint checks, logs, and validation reports. Both conversion options remain OFF by default. No claim of game compatibility until the output is imported in TheGHOST and run in Dolphin.
+- Bumped runtime, package, documentation and handoff to 0.18.13; Windows Actions derives installer name from runtime version.
+
+# 0.18.12 — GH3 compatibility review build (not yet released)
+
+- Adds opt-in, review-required cleanup for unsupported guitar-track MIDI SysEx and odd time signatures (converted to 4/4 only in the output). Source files, note/phrase ticks, and BPM are preserved; altered meter grouping and discarded gameplay SysEx may affect playing behavior.
+- Adds strict outgoing GH3 chart audit: allowed difficulty markers and HOPO flips, Medium without Orange, supported section/end events, meter checks and conservative gem-count limits. Strips unsupported chart/INI metadata; exports notes.chart rather than notes.mid and removes stale MIDI on replacement.
+- Regression tests added; Windows CI previously passed on the earlier review-branch commit. v0.18.12 requires its own fresh Windows CI pass plus TheGHOST import and Dolphin gameplay testing before releasing.
+- Version synchronized across package, runtime, installer workflow, README, changelog, and handoff. This is a review-branch build; do not treat it as a published or gameplay-certified release.
+
 # 0.18.11 — Exports no longer include notes.mid
 
 GH3 itself reads neither .chart nor .mid: TheGHOST converts whichever one it is given. Its MIDI importer drops sustains shorter than 160 ticks, so notes.chart was always the recommended file and notes.mid was a redundant second copy.

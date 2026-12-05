@@ -532,7 +532,8 @@ def test_cleaner_metadata_dialog_retains_edits_on_invalid_chart(tmp_path,app,mon
 def test_cleaner_bulk_selection_and_visible_start(tmp_path,app,monkeypatch):
     from test_cleaner import fixture
     from PySide6.QtWidgets import QFileDialog
-    source=tmp_path/'songs';fixture(source/'one');fixture(source/'two')
+    # Distinct songs: identical copies would be treated as duplicates since 0.18.28.
+    source=tmp_path/'songs';fixture(source/'one',{'Name':'One','Artist':'Artist'});fixture(source/'two',{'Name':'Two','Artist':'Artist'})
     bad=fixture(source/'bad');bad.write_text('broken',encoding='utf-8')
     w=Window();w.resize(1024,700);w.show();w.start_guided('clean',str(source));wait(w)
     panel=w.cleaner

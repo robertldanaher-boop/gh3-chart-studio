@@ -1,4 +1,287 @@
+# GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
+Updated December 4, 2026 · v0.18.34 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+
+## Quick start
+- Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
+- PR: https://github.com/robertldanaher-boop/gh3-chart-studio/pull/2 (against `main`; verify merge state before assuming anything is released)
+- Windows 10/11, Python 3.11 x64, PySide6. Install via unzipped Python source package and `START_WINDOWS.cmd`; do not require an Azure account. The optional Inno Setup EXE is UNSIGNED, and Chrome previously blocked a download. Do not advise bypassing that security warning.
+- Main entry: `gh3studio/gui.py`, home `gh3studio/welcome.py`, Prepare workspace `gh3studio/workspace.py`, collection GUI `gh3studio/cleaner_gui.py`, chart scanning/cleanup `gh3studio/cleaner.py`, four-fret generation `gh3studio/difficulty_set.py`, export `gh3studio/song_export.py` and `gh3studio/song_identity.py`.
+- Tests: `python -m pytest -q`; Windows CI `.github/workflows/windows.yml`. The Python ZIP is packaged by `tools/package_source_zip.py` and published as a GitHub Actions artifact named `GH3ChartStudio-Python-<version>` for each successful run.
+
+## Current user-validated behavior
+User confirms testing is working: **Prepare Songs → Collection → Expert then Hard → Prepare & export** combines cleanup with automatic challenging four-fret Medium and three-fret Easy creation. Clean Only preserves authored difficulty patterns and performs compatibility cleanup. Home screen now differentiates both workflows visibly. In all cases source songs are unchanged; repeat exports can update their *exported* copies.
+
+## Export directory rules
+- Selecting `C:\Users\BobD\Desktop\Puppetz 1`: default output `C:\Users\BobD\Desktop\GH3 Cleaned Output\Puppetz 1\<Artist - Song>\`.
+- Selecting the entire `C:\Users\BobD\Desktop`: default `Desktop\GH3 Cleaned Output\Desktop\<Artist - Song>\` (v0.18.22 special case); scanners skip generated GH3 output folders when scanning Desktop.
+- Prepare collections export under `GH3 Four Fret Output\<source folder name>\`, Clean Only under `GH3 Cleaned Output\<source folder name>\`.
+- Per-song output includes `notes.chart`, `song.ogg`, `song.ini`, plus validation/report. Never silently overwrite source files, and prevent arbitrary inside-source output directories.
+- GH3 Wii import is via TheGHOST, then verify in Dolphin/Wii. Automated structural checks do NOT guarantee every chart imports or plays. Conservative note-gem limit >3500 blocks unless user opts in to separate reviewed test conversion. Other MIDI SysEx and meter normalization fixes are opt-in.
+
+## v0.18.30 — Multi-core scanning works from the .venv (December 4, 2026)
+Root cause of the 0.18.29 startup failure: START_WINDOWS.cmd runs the app from `.venv`, where `Scripts\\python.exe`/`pythonw.exe` are redirectors to the real interpreter. `_worker_context` pointed multiprocessing at `.venv\\Scripts\\pythonw.exe`; multiprocessing only bypasses the redirector for its default executable (CPython bpo-35797), so every worker died (`BrokenProcessPool`) and scans silently fell back to threads on every user install. CI never saw it because it runs without a venv. Fix: `cleaner._worker_executable()` picks the real interpreter's `pythonw.exe` (`sys._base_executable` folder) when in a venv; spawn passes the app's `sys.path`, so venv packages import. CI now has a "Multi-core scan tests from a virtual environment" step with `GH3_REQUIRE_PROCESSES=1`, which reproduced the failure before the fix (run 47440842544). The 0.18.29 tolerant test stays as a safety net for machines that genuinely block child processes; the scan status line now names the fallback reason. Test `test_worker_uses_real_pythonw_not_venv_redirector`.
+
+## v0.18.29 — Windows startup parallel test fix (December 4, 2026)
+User startup log from Python 3.11.9 x64, Windows: 451 passed, 1 failed, 1 skipped. Failure `tests/test_parallel_work.py::test_process_inspection_matches_threads_and_shares_hashes`: process inspection legitimately fell back to threads on that machine, but test asserted processes regardless of process-creation restrictions. The scanner explicitly supports this fallback and reports `process_fallback` diagnostic, and another test covers forced process creation failure. Adjusted test to allow a thread fallback **only if a reason is recorded**, retaining parity, hashes, and process-mode worker-count verification. No production behavior changed. Users should continue to see normal startup once local test passes. CI verification and artifact publication pending.
+
+
+## v0.18.31 — Multiprocessing watchdog and startup performance (December 5, 2026)
+Windows CI v0.18.30 passed including real venv process scanning, but a single stuck worker could still block startup. v0.18.31 adds per-result 45-second timeout, forced process termination on failure (CPython 3.11 private _processes only in emergency), and thread fallback with diagnostic; regression simulates a stuck worker. Spawn count capped by selected songs. The launcher used to run 450+ tests every start; now after one successful full suite it records a hash of source/tests/lock/packages/interpreter and skips unchanged reruns; GH3_RUN_TESTS=1 forces all tests and installs still run them. Any code/test/dependency change triggers full verification. Check CI and downloaded ZIP before calling ready.
+
+
+## v0.18.32 — Phase 1: completion-order scanning and recovery (December 5, 2026)
+The scan now collects completed process futures in completion order with a 45s **no-progress** watchdog, not sequential `future.result(timeout=45)` calls. Finished source hashes and parsed results survive a failed pool; only missing items are retried with threads. Output order remains deterministic. Scan metrics include `process_completed_before_fallback`. Added mock regression for partial failure. Explicitly not yet implemented: persistent SQLite index, export manifest no-op, adaptive worker benchmarking, Qt virtual model, journal. Verify CI and user behavior before claiming release validation.
+
+## v0.18.33 — Persistent SHA-256 index (December 5, 2026)
+Adds `gh3studio/persistent_fingerprints.py`: per-user SQLite source hash cache persisted after complete scan, valid across launches. Uses file stat signature including ctime and inode, stores SHA-256 only, never serialized song objects; the export path still rehashes source content. Corrupt/unavailable disk cache falls back gracefully; disable with GH3_DISABLE_DISK_CACHE=1. Does not cache completed parse/analysis or skip exports yet. New unit tests verify cross-launch reuse, changed-source invalidation, corruption fallback, and opt-out. Verify CI and the user's Windows startup. Note Python tests use an isolated in-memory dictionary when PYTEST_CURRENT_TEST is set.
+
+## v0.18.34 — Cache scale fix (December 5, 2026)
+After persistent fingerprints were introduced, per-song `_cache_entries_for` scanned the entire cached dictionary for each process job. v0.18.34 groups hash entries by ancestor folder in one pass via `_cache_entries_for_groups`, then passes a small prebuilt dictionary to each worker. Nested-folder semantics and safety unchanged. Added regression. Windows CI required.
+
+## Remaining work and quality gates
+- v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 passed Windows CI run 47430187536 (446 tests). v0.18.27 passed Windows CI run 47436075688 (453 tests). v0.18.28 passed Windows CI run 47438486072 (460 tests) after test fixes (test_cleaner_bulk_selection_and_visible_start now uses distinct songs, since identical fixtures are duplicates). v0.18.29 passed run 47439293090. Link only a `GH3ChartStudio-Python-0.18.30` artifact from a successful run of the branch head. Check the **new** Windows CI status before claiming success.
+- Keep CI passing. Prefer correcting actual issues rather than muting assertions. Check each newly generated artifact before linking. User requires a **direct and verified Python ZIP artifact link for every new version**, not only a link to a run or an unverified installer.
+- Increment the version in `gh3studio/__init__.py`, `pyproject.toml`, `README.md`, `CHANGELOG.md`, `HANDOFF_LATEST.md` on each new version.
+- Retain clean separation between experimental modules/tools and everyday Prepare/Clean workflows. Avoid redundant screens and controls. Respect 1024×700 layouts, large-text accessibility, nested song discovery, and no Orange on Medium. Preserve valid source tempo/timing/chords/sustains as much as possible; verify changes via automated tests and real game.
+- Always update this handoff when making material changes. Do NOT report an unsigned installer as signed; do not promise future builds without verifying CI artifacts.
+
+
+---
+
+# GH3 Chart Studio v0.18.28 — Several sources, duplicates, audio plan (December 4, 2026)
+
+User: "only re-encode when necessary"; "skip duplicate songs"; "select multiple directories and search their subdirectories"; "I may have many sources for songs and want to ensure they're all processed."
+
+- Re-encoding: already only-when-necessary by default since 0.18.27 (keep original audio). Added `cleaner.audio_plan(row, keep)` and an AUDIO PLAN line in each song's details so the user can see copy vs re-encode and the reason before exporting.
+- Several sources: `scan()` accepts a list; `add_source()` (button "Add another source folder…", visible in both workspaces) rescans with `reuse_discovery={existing roots}` so only the new source is searched; Window.dropEvent scans several dropped folders. Per-source discovery is stored in the session; tab-switch adoption passes all roots. Default output with several sources is `<first source's parent>/GH3 Cleaned Output` (or Four Fret Output) with a subfolder per source; output safety is checked against every source. Reviewed test export uses the same per-source layout.
+- Duplicates: `mark_duplicates` after every scan and after rechecks (artist/title can change). Unchecked duplicates are logged as `SKIPPED | path | Duplicate (reason) of keeper`.
+- Limits: 2,000 song folders across all sources. Title matching is exact after normalization; "(Live)" or "(Remastered)" variants are treated as different songs. A failing kept copy does not automatically promote another duplicate unless it is blocked at scan time.
+
+Tests: `tests/test_sources_duplicates.py`.
+
+---
+
+# GH3 Chart Studio v0.18.27 — Multi-core scans, parallel export, keep original audio (December 4, 2026)
+
+User: "only using 6% of our CPU" during a scan; asked about GPU and 64 GB RAM; asked why audio is re-encoded. Recommendations given and approved: (1) timing per stage, (2) parallel export, (3) copy audio instead of re-encoding when only tags differ, (4) true multi-core scanning. GPU and RAM: not useful for this workload (small files, branchy parsing, CPU-only Vorbis), so not pursued.
+
+Re-encode rule found: `audio_export` copied an Ogg Vorbis source only when no padding AND (no tag reconciliation OR tags already matched). Batch cleaning always reconciled (`clean_all`), so almost every song was re-encoded for cosmetic tags. Now `keep_original_audio` (GUI checkbox `CleanerPanel.keep_audio`, default on) disables reconciliation for export and the scan-time song-info plan (`planned_song_info_changes(..., keep_original_audio)`). Re-encoding still happens for non-Vorbis sources, stems mixes, timing padding and FFmpeg recovery.
+
+Scanning: `inspect_groups` uses processes for 12+ songs (see AGENT_HANDOFF). Each worker gets the hash-cache entries under its song folder and returns new ones, merged in the parent. `inspect_chart` adds `row['timing']` (parse/audio/hash/other/total); `scan_metrics['song_seconds_by_stage']`, `workers`, `parallel`. `run_app.py` and `gh3studio/__main__.py` now import the GUI inside the `__main__` guard (spawn re-imports the main module).
+
+Export: `export_cleaned` assigns folders sequentially (`export_folder_path(..., reserved)`), runs `_export_one` per song in a thread pool, writes log lines/summary in song order as each completes, TIMING per song, FINISHED with seconds; `cleanup_summary.json` adds workers/seconds and per-result timing. Known edge: a song that fails during export still consumed its reserved name.
+
+Tests: `tests/test_parallel_work.py` (process vs thread parity and hash merge, fallback when processes can't start, stage timing, parallel export == one-at-a-time incl. "(2)" naming and ordered log, export cancel, checkbox defaults); `tests/test_cleaner.py` reconciliation test now passes keep_original_audio=False and a new test checks byte-for-byte copy by default. Not measured on Bob's hardware yet; ask for the new scan report / cleanup.log timings.
+
+---
+
+# GH3 Chart Studio v0.18.26 — Cancel, shared review session, faster checks (December 4, 2026)
+
+User asked: a cancel option; switching between workspaces without rescanning in the same session; other optimizations.
+
+Findings before the change: both collection panels already had a Cancel button, but only in the toolbar row; a cancelled scan reported partial results as complete; Prepare songs and Clean only each kept separate scans and caches (`scan()` reset the hash cache), so switching meant a new folder search plus re-hashing; changing Prepare's source difficulty or sustain option triggered a full rescan.
+
+Changes:
+- `Window.footer_cancel` beside the progress bar for cancellable jobs; `cancel()` shows "Cancelling…". Scan cancellation is recorded in `scan_metrics['cancelled']` with `inspected`/`folders`; `CleanerPanel.scanned` reports it.
+- `cleaner.discover_charts` + `cleaner.inspect_groups` (ThreadPoolExecutor, up to 4 workers, ordered results, cancel stops unstarted songs) + `scan_charts(groups=..., workers=...)` (old signature still works).
+- `Window.collection_session` shared by both panels: one fingerprint cache for the window (no longer reset per scan; keys still require identical dev/inode/size/mtime/ctime, and `export_cleaned` always rehashes) and completed folder searches per root.
+- Switching tabs: `Window.workspace_changed` defers `adopt_session_collection`; an empty workspace checks the other workspace's collection with the reused folder search. Not applied while busy, so a scan started by a folder drop or Home flow takes precedence. Prepare switches to collection view only when no single song is open.
+- `rescan_bulk` -> `reinspect(fresh=True)`: re-checks the queue without discovery; only user-chosen details/audio (row flags `manual_metadata`/`manual_audio`, set by `recheck`) are passed through, everything else is re-detected as a new scan would.
+- Choosing/dropping a folder still performs a fresh folder search (new songs found).
+
+Tests: `tests/test_session_scan.py` (parallel == serial results, reused discovery does not walk, cancel keeps finished songs in serial and parallel, shared hash cache avoids re-reading audio, tab switch reuses the scan and switching back reruns nothing, Prepare source change keeps a user edit and does not search folders, footer Cancel). No measured speed numbers yet; the scan report now includes `workers` and `discovery_reused`.
+
+---
+
+# GH3 Chart Studio v0.18.25 — Faster review queue (December 4, 2026)
+
+User chose the handoff's performance item "targeted GUI row updates instead of rebuilding the queue". Before: every single-song recheck (Edit song details, choose audio/chart, timing review) and every compatibility-option refresh called `CleanerPanel.render(preserve_selection=True)`, which deleted and recreated every QTableWidgetItem in the queue and then selected row 0, so the user lost their place in large packs.
+
+Now `CleanerPanel.update_rows([(index,row)])` replaces only the given rows: cells are edited in place (`set_row_cells`, shared with `render`), check marks follow the old rules (blocked -> unchecked; same source path keeps its mark; a different source path starts checked), and the current song, filter and search are kept. `render()` is used only for a new scan. `refresh_compatibility` still checks newly repaired songs so the user can review and approve them. No scan, cleanup, export, or file-safety logic changed. Tests: `tests/test_queue_updates.py` (300-row queue: no items recreated, place kept, check rules, filter; real compatibility refresh keeps selection and untouched rows).
+
+Not measured: actual speed on Bob's packs; there is no timing claim. Linux workspace could not run the suite (no PySide6/SoundFile/Mido, installs blocked); Windows CI is the test record for this version.
+
+---
+
+# GH3 Chart Studio v0.18.23 — Distinct Home workflow choices (December 4, 2026)
+
+User found Prepare Songs and Clean Only looked alike; wanted a clear distinction and confirmation challenging Medium generation is automatic. Both reuse CleanerPanel but with different four_fret configuration. Updated Home to show two equally prominent side-by-side cards: Prepare automatically generates Medium from Expert/Hard (default Expert then Hard) and Easy, cleans all four; Clean Only repairs compatibility, does NOT regenerate difficulty patterns. Changed mode heading and source selector label. Tests in `tests/test_focused_workspace.py` enforce correct routing and headings. Source songs never overwritten; outputs use separate collection folders, with v0.18.22 Desktop-root fix preserved.
+
+Version 0.18.23. Python source ZIP via `START_WINDOWS.cmd` is preferred due to unsigned Windows EXE Chrome warning; existing EXE remains optional/unsigned. Must verify new Windows Actions workflow success and GH3ChartStudio-Python-0.18.23 artifact before posting download URL. Continue with user-requested direct verified download links.
+
+---
+
+# GH3 Chart Studio v0.18.22 — Desktop output folder correction (December 4, 2026)
+
+The user selected `C:\\Users\\BobD\\Desktop` as the scan root, and found exports mistakenly in `C:\\Users\\BobD\\GH3 Cleaned Output\\Desktop`. They expected a visible output folder **on the Desktop**. Root cause: v0.18.20 default `root.parent / 'GH3 Cleaned Output' / root.name` assumes root is a named collection subfolder; for Desktop as root, root.parent is the home directory.
+
+Implemented `CleanerPanel.default_export_destination`: Desktop source root -> `Desktop/GH3 Cleaned Output/Desktop`, while `Desktop/Puppetz 1` source -> `Desktop/GH3 Cleaned Output/Puppetz 1`. Four-fret and compatibility test exports follow same behavior. Normal output remains outside source; exceptional Desktop output is allowed only beneath specifically named GH3 output category and a child name through shared `cleaner.safe_export_destination`. Desktop scans omit generated output folders (prevent self-reimport); source files unchanged. Tests in `tests/test_focused_workspace.py` and `tests/test_cleaner.py` cover default location, actual export, safe-path gate and rescan exclusion.
+
+**Important:** CI must pass and the ZIP artifact be verified before delivery. v0.18.21 introduced a versioned Python source ZIP usable via `START_WINDOWS.cmd`; EXE remains unsigned and Chrome previously blocked v0.18.20. Do not require Azure/cloud signing or suggest bypassing the browser. User requires a direct verified ZIP download link with every update. The user can also manually select an outside-source export path.
+
+---
+
+# GH3 Chart Studio v0.18.21 — Portable Python package restored (December 4, 2026)
+
+User's Chrome newly blocked an unsigned Inno Setup EXE for v0.18.20. There is NO Azure account, and user prefers returning to the original non-installer workflow rather than requiring cloud signing. Do **not** force Azure, pretend code is signed, or suggest bypassing Safe Browsing.
+
+## Changes
+- Added `tools/package_source_zip.py` producing `dist/GH3ChartStudio-Python-<version>.zip` of tracked app files inside `GH3 Chart Studio/`. User unpacks and double-clicks `START_WINDOWS.cmd`; existing Python 3.11 + private .venv bootstrap still works. Unlike the Inno installer, no unsigned EXE is downloaded; the bootstrap may download the officially signed Python runtime if missing.
+- `.github/workflows/windows.yml` now uploads the Python ZIP artifact on every CI run and attaches both ZIP and EXE on published releases. The installer remains OPTIONAL and UNSIGNED until a legitimate signing identity is available. No Azure secrets required.
+- Both formats must match runtime version; tests and separate gameplay validation still required. The previous v0.18.20 Windows installer compiled but Chrome blocked the download, so direct its user to the new Python archive instead. Before sharing link verify the v0.18.21 ZIP artifact exists and workflow passed.
+- Follow all previously documented constraints on GH3 Wii compatibility, note-density reviewing, 4-fret Medium, no source modification, and output `GH3 Cleaned Output/<parent source folder>/<individual song>`.
+
+---
+
+# GH3 Chart Studio v0.18.20 — Export folder naming handoff (December 4, 2026)
+
+The user requests the **export folder be named for the parent source collection**, e.g. `Puppetz 1`, instead of putting every individual song from multiple packs in a single shared output directory. Implemented automatically for default exports:
+
+- Source `C:/Users/BobD/Desktop/Puppetz 1/Tier 1/Artist - Song/notes.mid`, user selects `C:/Users/BobD/Desktop/Puppetz 1`.
+- Default `C:/Users/BobD/Desktop/GH3 Cleaned Output/Puppetz 1/Artist - Song/notes.chart + song.ogg + song.ini`.
+- Four-fret default `GH3 Four Fret Output/Puppetz 1/...`; separate reviewed test export `GH3 Compatibility Test v0.18.20/Puppetz 1/...`.
+- Retain per-song folders for TheGHOST, do not flatten them. User can still override destination manually using output chooser.
+- Regression `test_collection_exports_are_nested_under_parent_pack_name` checks first pack's exported song, second pack's separate default, and custom output paths.
+- v0.18.19 high-note-count review and exact metadata correction are retained; TheGHOST/Dolphin real-game testing still required. GitHub source branch `fix/reviewed-sysex-odd-meter-cleanup`, PR #2. Before promising EXE verify Windows Actions success and actual artifact existence. Match tag/version for release assets. Every code change must bump runtime, pyproject, README, changelog and handoff.
+
+---
+
+# GH3 Chart Studio — v0.18.19 handoff (December 4, 2026)
+
+Active GitHub branch `fix/reviewed-sysex-odd-meter-cleanup`, draft PR #2. User accepted next recommendations based on `cleanup(1).log`: 49-song Puppetz Hero 2 - Xtreme pack exported 45, four blocked due to >~3500 GH3 Wii fret gems (Metallica Mercyful Fate, The Outlaws Green Grass and High Tides, Iced Earth Travel in Stygian, Rhapsody Gargoyles Angels of Darkness); also some reversed song/artist metadata and irretrievably garbled replacement characters. First Facelift Pack 1 exported 35/35 successfully. These results were user-supplied and **do not prove Dolphin gameplay**.
+
+## v0.18.19 implementation
+- New `gh3studio/dense_review.py`: deterministic, **explicit opt-in** reduction of over-3500-gem difficulty tracks to ≤3400 using whole-onset groups; prioritizes endpoint, phrase, sustain, chord groups plus timeline distribution, keeps tick/length/BPM/audio, drops forced-note markers at deleted onsets. Lossy to gameplay: marker/phrase behavior and patterns may change; test all tracks in TheGHOST/Dolphin. Normal unreviewed scans flag over-limit notes rather than failing late at export; `gh3_profile.audit_gh3_chart` remains final immutable safety gate.
+- `CleanerPanel.dense_cleanup` checkbox defaults OFF and runs affected-song reinspection, not full collection scan. `Export reviewed fixes for testing` now includes dense-track repairs, to sibling `GH3 Compatibility Test v0.18.19`; check approval required. Sources unchanged.
+- `song_identity.reconcile_folder_identity`: exact-match `Artist - Title` parent-directory evidence repairs *clearly reversed* fields and logs song-info change; manual overrides win. If metadata contains U+FFFD replacement characters, report warning and require manual verification: original glyph bytes cannot be reconstructed reliably.
+- Tests in `tests/test_dense_review.py` cover deterministic note removal, GH3 audit gate, opt-in, source preservation, exact-match metadata correction and uncertain cases.
+- Must check **new Windows CI** and fix failed tests (version bump for every correction). Source version, package version, README, changelog, handoff must all match. The Windows EXE must appear under GitHub Actions after a successful build, then a matching tag/release created against approved commit for direct EXE attachment. Prior main/stable released version was 0.18.11. Do not publish this as a validated game-safe release before manual tests.
+- Further issues: density reduction is a *preview/test conversion*, not a guaranteed high-quality charting algorithm; compare high-impact patterns/HOPOs with actual songs and consider a visual density comparison later. Garbled names cannot be fixed from replacement characters without another reliable source such as original folder names.
+
+---
+
+# GH3 Chart Studio — v0.18.18 nested folder discovery handoff (December 3, 2026)
+
+Active branch: `fix/reviewed-sysex-odd-meter-cleanup`, PR #2. User verified v0.18.17 installer and reports song collection scan needs to search deeper into subdirectories. Review of current `scan_charts` confirms it already uses recursive `os.walk(root, followlinks=False)` with **no depth limit**. Therefore do not misrepresent this patch as newly enabling recursion; added regression for songs nested 5–7+ levels, metrics for directories visited, max directory depth and chart candidates, clear UI messaging for empty scans and choosing top-level parent folder. ZIP and .sng archive contents are **not** discovered because app does not unpack them; Windows symlink/junction handling and actual source layout may explain gaps. Ask for representative directory layout or diagnostic report if missing songs persist.
+
+Windows code/tests must pass, manually compare scan counts to actual source folders, and test TheGHOST/Dolphin for the 8 originally blocked songs. Correctly tagged pre-release installer must be attached to GitHub Release; no automatic main release until approved. Every fix bumps version in `gh3studio/__init__.py`, `pyproject.toml`, README, CHANGELOG and HANDOFF. Original songs must remain untouched. See previous handoff history below.
+
+---
+
+# GH3 Chart Studio — v0.18.17 performance handoff (December 3, 2026)
+
+Active branch `fix/reviewed-sysex-odd-meter-cleanup`, PR #2 at https://github.com/robertldanaher-boop/gh3-chart-studio. Code remains under review; latest stable published release remains 0.18.11 until manual acceptance. Version bump mandatory for every code change across runtime, pyproject, README, CHANGELOG, HANDOFF; installer filename derives from app version.
+
+## New v0.18.17 optimizations
+- `cleaner.inspect_chart` opens each recording via `sf.SoundFile` once for format, tags, channels, frames, sample rate; reuses primary-recording tags in `song_identity.fill_from_audio(...,tags=)` and `audio_samplerate` for normalization. Keep validation and fingerprinting; regression checks one main audio open. Be cautious about missing or corrupt source audio and stem mixing.
+- `cleaner.scan_charts` now traverses with `os.walk(...,followlinks=False)` and filters extension before making/resolving/statting chart paths. Maintains 2000-song limit, symlink safety, chart preference, cancellation, and progress semantics. Metrics are provided via optional mutable `scan_metrics` dict. GUI shows discovery and inspection seconds, includes JSON in saved scan report.
+- v0.18.16 already caches SHA-256 across review-session rechecks, but `export_cleaned` recomputes full hashes, rejects changed files. Do not weaken this.
+- Tests `test_scan_reports_discovery_and_inspection_times` and `test_scan_reads_audio_header_and_tags_once` added. Inspect Windows CI after commit; do not claim improved measured speed until user runs their 35-song pack. Add log/profiling if needed.
+- Remaining: targeted GUI row updates instead of rebuilding the queue; further optimization could avoid parsing the same chart multiple times when selecting variants, but must preserve all metadata/HOPO/time-signature changes. Avoid adding redundant buttons and separate scanning modes.
+- No original file modification. Default-off SysEx/odd-meter overrides and separate compatibility-test exports remain. Real TheGHOST and Dolphin play acceptance still required for the eight previously blocked songs.
+
+---
+
+# GH3 Chart Studio — v0.18.16 scan-speed handoff (December 3, 2026)
+
+Active branch: `fix/reviewed-sysex-odd-meter-cleanup`, PR #2, at https://github.com/robertldanaher-boop/gh3-chart-studio. v0.18.16 is a review build pending Windows CI; stable published release remains v0.18.11. Every code change must bump runtime/package/README/CHANGELOG/HANDOFF; installer filename follows the runtime version.
+
+## Current implementation
+
+- `cleaner.fingerprint(path, cache=None)` supports a review-session cache by file identity, size, mtime_ns and ctime_ns. Only reuse cached SHA-256 when all signatures match. `CleanerPanel` shares one cache across the source scan, affected-only compatibility refreshes and individual-song rechecks. New full scan resets cache.
+- **Do not weaken safety:** `export_cleaned` uses uncached `fingerprint` to verify the source byte hashes against the original scan, rejecting any changed audio/chart/INI.
+- Regression `tests/test_cleaner.py::test_review_cache_reuses_audio_hash_but_export_rehashes` checks reuse, invalidation and export rejection. Check CI on the branch, then test scan speeds with actual Facelift Pack files. Benchmarks are not yet established.
+- Future performance proposals: audio is opened separately in `fill_from_audio`, validation and `sf.info` (merge these carefully); `scan_charts` recursively visits all files; compatibility options still reparse affected charts (but no longer rescan all songs). Avoid unsafe shortcuts such as skipping audio validity or source change checks.
+- Keep default-off SysEx and odd-meter conversion options, 4-fret Medium only, separate test exports, no modification of originals. All 8 problematic Facelift Pack tracks still require TheGHOST and Dolphin acceptance.
+
+---
+
+# GH3 Chart Studio — v0.18.15 handoff: remove redundant full rescans (Dec 3, 2026)
+
+**Active source**: https://github.com/robertldanaher-boop/gh3-chart-studio on `fix/reviewed-sysex-odd-meter-cleanup` (draft PR #2). Stable release remains v0.18.11; v0.18.15 is a review build. Every subsequent code change must increment the version across `gh3studio/__init__.py`, `pyproject.toml`, README, CHANGELOG, and this handoff. Windows Actions and Inno Setup derive EXE filename from runtime version.
+
+## New behavior
+- **Problem**: Clicking one of the compatibility review checkboxes after scanning used `rescan_bulk -> scan`, rescanning every source song, clearing the queue and restoring the default export destination. User considers this redundant.
+- **Implementation**: `CleanerPanel.refresh_compatibility` is now connected to the SysEx and odd-meter checkboxes. It identifies previously blocked songs with SysEx or incompatible time signatures and songs with existing reviewed fixes. It runs `inspect_chart` only on those rows in a worker, merges results back into the queue, and preserves other rows, export destination, and selected songs. Newly ready rows are selected for explicit review. Review approval is reset.
+- Full scan still happens when choosing a new folder or changing the Medium source/sustain generation options; new files added to the folder require a real scan.
+- Dedicated test export remains: `Export reviewed fixes for testing` exports only checked reviewed rows to `GH3 Compatibility Test v0.18.15` as a sibling of the source. It doesn't mix with normal 27-song output. Both conversion options default off due to possible loss of gameplay mechanics/bar interpretation.
+- **Test gaps**: run Windows GUI regressions, check status/counts after changing each option, preserved output folder/selection on a 35-song batch, all eight input tracks (4 SysEx, 4 odd meters), TheGHOST import and Dolphin playback. Source files remain immutable, exported metadata/timing warnings remain visible. If failures, bump version again.
+- Current release process: CI on PR must pass and produce an artifact EXE. Tag a matching version on the approved commit and publish a prerelease to attach EXE automatically. Do not publish a tag against old `main` or claim tested gameplay on green CI alone.
+
+---
+
+# GH3 Chart Studio — 0.18.14 Windows installer handoff (December 3, 2026)
+
+- Current review branch: `fix/reviewed-sysex-odd-meter-cleanup`, PR #2. This version is **not merged or published** until the Windows installer workflow passes and real TheGHOST/Dolphin testing occurs. The published stable release is still v0.18.11.
+- v0.18.13 CI run https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47194670174 FAILED: 418 passed, 9 failed in focused-workspace and GUI 1024×700/wider-font size checks. The added test-export button crowded the same footer as multiple other controls.
+- In v0.18.14 `CleanerPanel` moves the compatibility-test export button to its own footer row to eliminate horizontal pressure. The next assistant must check v0.18.14 Windows CI and ensure the named `GH3ChartStudio-Setup-0.18.14` artifact exists and includes EXE, then check manual TheGHOST/Dolphin tests. If tests still fail, fix root cause and bump patch version again. Do not claim an EXE exists based solely on a YAML workflow file.
+- User explicitly requires **every code fix to update the version** in `gh3studio/__init__.py`, `pyproject.toml`, README, CHANGELOG and this handoff; GitHub Windows workflow derives Inno installer filename from app version. User explicitly wants the current Windows installation EXE available on GitHub, not only a YAML or source tree; currently the workflow artifact is the supported staging destination. A GitHub Release download is only possible after publication/attach workflow, which is gated by testing.
+- Separate test exports should include only selected, reviewed SysEx/odd-meter conversion songs in a sibling `GH3 Compatibility Test ...` directory, not the full pack. Note: code in v0.18.14 still names the destination `GH3 Compatibility Test v0.18.13`; rename in a further version bump if changing this UX. Full previous handoff history below.
+
+---
+
+# GH3 Chart Studio — v0.18.13 handoff (December 3, 2026)
+
+## Current state / next assistant instructions
+
+Repository: https://github.com/robertldanaher-boop/gh3-chart-studio
+Branch: `fix/reviewed-sysex-odd-meter-cleanup`; PR #2. **Unmerged review build**, not a published release. Published stable release remains 0.18.11. Every fix/change MUST bump `gh3studio/__init__.py` and `pyproject.toml`, README, CHANGELOG and HANDOFF; installer version automatically follows from GitHub Actions workflow.
+
+## New in 0.18.13
+
+- Clean only and Prepare songs have `Export reviewed fixes for testing`. After checking the two explicit compatibility opt-ins and completing the scan, user checks the affected songs and approves reviewed changes. Button exports **only rows whose planned changes include** `remove unsupported guitar MIDI SysEx` or `neutralize unsupported meter to 4/4`, to `<source parent>/GH3 Compatibility Test v0.18.13`.
+- Normal Save to remains unchanged; test exports are isolated from the main 27-song collection. Export uses standard `export_cleaned` and preserves source immutability, fingerprints, logs, output charts and diagnostics. Repeated exports update recognized song folders within the same test directory; do not place test destination inside source tree.
+- If no eligible checked/approved songs, explain and do not export. The opt-ins stay OFF by default to avoid silent, musically lossy changes. Only after a user reviews should the four MIDI SysEx and four odd-meter tracks become eligible.
+- **Must verify:** fresh Windows CI for the new commit, UI behavior/selection after toggling opt-ins (rescanning may reset approval/selection), TheGHOST imports, Dolphin gameplay with all eight real tracks. This assistant did not possess the source media files for gameplay verification. Prior reported 35-song scan still showed 27 ready / 8 blocked when options were off. Treat this as test build, not fully resolved compatibility.
+- DO NOT merge until manual acceptance and CI. If test button has UX issues, fix on new patch version, update the handoff again.
+
+---
+
+# GH3 Chart Studio — v0.18.12 review-branch handoff (December 3, 2026)
+
+**Purpose for the next coding assistant/tool:** Continue development and verify the latest work at https://github.com/robertldanaher-boop/gh3-chart-studio on branch `fix/reviewed-sysex-odd-meter-cleanup`, PR #2: https://github.com/robertldanaher-boop/gh3-chart-studio/pull/2. This is the authoritative working source; previous handoff history follows below. **Current release remains v0.18.11 until this PR is accepted and a new release is published.** This branch is intentionally versioned v0.18.12 so GitHub Actions outputs an unmistakably new installer.
+
+## User requirements (do not lose)
+
+- **Every new code fix must bump the version** using semantic versioning. Update `gh3studio/__init__.py` and `pyproject.toml` together, plus README, CHANGELOG, and this handoff. Installer version/filename is automatically derived from `__version__` by `.github/workflows/windows.yml` and Inno Setup. Never distribute a new build under an old version number.
+- Maintain a clear, comprehensive handoff for the next tool. Describe changes, blockers, tests, branch/PR, and next steps each time.
+- Focus is cleaning authored charts for **Guitar Hero III Wii using TheGHOST**; outputs are `notes.chart`, `song.ini`, `song.ogg` and diagnostics, never generated `notes.mid`. MIDI input must remain supported. Originals are never modified.
+- Preserve tempo, note ticks, sustains and chords; Medium is exactly four buttons (Green/Red/Yellow/Blue; no Orange). Handle recursive bulk folders, clear warnings, readable logs and nontechnical UI. Additional future tooling includes accurate tab-to-chart, audio/strum-only charting, but do not let feature growth obscure clean/export.
+
+## Implementation already present in PR #2
+
+1. Two default-OFF opt-in checkboxes for guitar-track MIDI SysEx removal and non-quarter odd-meter to 4/4 in Clean/Prepare. User must review; do not silently perform lossful transformations. Source note/phrase ticks and BPM remain unchanged, but HOPO/tap intentions and bar grouping may change.
+2. Audit exact exported `notes.chart` before audio work: standard guitar difficulties only, Medium with no Orange, allowed flip markers, canonical section/end events, valid meter representation, and conservative >3500 gems-per-difficulty blocker (>3000 warning).
+3. Normalize legacy sections, remove unsupported events and Clone Hero-only INI options from exported copies; delete stale notes.mid on output replacement while keeping MIDI import.
+4. Automated regression tests and `validation.json` audit fields including `runtime_verified=false` until real gameplay acceptance.
+
+## Evidence and release gates
+
+- Last user-provided cleanup log: **27 exported, 0 failed, 8 skipped**. Four MIDI SysEx: Stick Stickly, Aesthetics of Hate, Fat Kid, Frankenstein; four odd meters: Selkies, Dyers Eve, Trapped Under Ice, Ted Nugent Guitar Battle.
+- Prior Windows workflow run #57 (commit d2a51fda...) passed, **before this v0.18.12 metadata bump**: https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47174798725. Check the new branch commit's CI; do not copy the earlier CI status to the new commit.
+- Next: check v0.18.12 Windows tests and resulting installer artifact; test the eight source tracks with reviewed options, import into TheGHOST, play-test ISO in Dolphin, document results; address failures, bump version again if code changes. Only then merge PR #2 to main, publish GitHub release tag `0.18.12` with a matching installer. `.github/workflows/windows.yml` attaches installer on release publication; tag must match `__version__`. Never claim gameplay acceptance on CI alone.
+- Existing published v0.18.11 installer is unchanged. Review-branch artifact can be found under GitHub Actions once v0.18.12 run succeeds. If it fails, diagnose logs before release. Do not overwrite the stable v0.18.11 release.
+
+---
+
 # GH3 Chart Studio — 0.18.11 handoff
+
+## Additional GH3-only compatibility guard (unreleased; Windows CI pending)
+
+All **song-folder** exports now run `gh3_profile.audit_gh3_chart` before writing audio. The guard rejects non-/4 output meters, Medium Orange, unsupported chart markers (except TheGHOST `N 5` / `E *` flips anchored to a real note), unsupported/noncanonical global events, and >3500 fret gems in any difficulty (Nanook's FAQ reports GH3 Wii freezes above ~3500). It warns above 3000; this is a conservative safety heuristic, not a proven universal limit. It records checks in `validation.json` as `gh3_audit` and `runtime_verified=false`.
+
+`gh3_profile.lean_events` now keeps exactly TheGHOST's `section ...` and `end`, translating bracketed `[section ...]` and `section_...` forms, dropping unsupported `prc_...` events and other lighting/lyric cues. `lean_ini` removes unused Clone Hero gameplay settings like `hopo_frequency` and `diff_guitar` from the outgoing .ini; they are still available while reading source files. End-user exported folder is `notes.chart`, `song.ogg`, `song.ini` plus diagnostics — **never notes.mid**; MIDI remains *input-only*, because several source songs come as MIDI and TheGHOST consumes the generated .chart. `output_replace` removes a stale notes.mid during export folder replacement. No gameplay ISO is built inside GH3 Chart Studio.
+
+GH3 source validation was compared to `Nanook/TheGHOST/TheGHOSTCore/Notes/Chart.cs` and upstream FAQ. The explicit odd-meter 4/4 fallback modifies measure grouping (including measure-dependent HOPO behavior) without shifting note ticks/BPM: treat as an experimental compatibility workaround, not a proven faithful conversion. Also beware guitar MIDI SysEx removal may lose forced tap/HOPO intent. Testing of affected real source songs and Dolphin playback remains mandatory; do not merge PR #2 until CI and real play acceptance.
+
+
+## Unreleased compatibility cleanup branch — Dec 3, 2026
+
+The supplied `cleanup.log` shows four runs; latest: **27 exported, 0 failed, 8 skipped**. Four MIDI input files were skipped because they contain guitar SysEx: Stick Stickly, Aesthetics of Hate, Fat Kid, Frankenstein. Four chart inputs were skipped for meters with no exact quarter-note equivalent: Selkies, Dyers Eve, Trapped Under Ice, Ted Nugent Guitar Battle. Earlier Ogg, bad MIDI data byte, and chart event failures were resolved before this latest run.
+
+Branch `fix/reviewed-sysex-odd-meter-cleanup` proposes **two default-off** checkboxes in Clean and Prepare, requiring rescan and explicit approval. Reviewed guitar SysEx removal drops unsupported markers in the export copy but may lose special tap/HOPO mechanics; playable notes, ticks, and BPM remain intact. Reviewed odd-meter conversion changes otherwise blocked signatures (7/8, 3/8, 15/16, etc.) to 4/4, retaining note/phrase ticks and tempo **but changing bar grouping and potentially meter-dependent gameplay**. Both operations appear in the scan's planned changes and warnings. Original input files remain unmodified. Regression tests exercise refusal without opt-in, MIDI SysEx timing, and meter conversion timing.
+
+**Not yet established:** Windows CI on this branch, verification against all eight original song files, TheGHOST import, and Dolphin gameplay. Do not describe these conversions as lossless or automatically enable them. Merging or packaging requires test review; keep v0.18.11 release untouched until accepted.
 
 Prepared December 3, 2026 (0.18.11/0.18.10/0.18.9/0.18.8/0.18.7; earlier sections November 20, 2026) for Bob Danaher, for the next assistant (ChatGPT or
 Claude). Give the next assistant this file and GH3_Chart_Studio_v0_18_6.zip, or

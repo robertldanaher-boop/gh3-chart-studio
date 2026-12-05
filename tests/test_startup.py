@@ -120,3 +120,20 @@ def test_install_mode_failed_tests_leave_no_install_record(tmp_path):
     assert ('failed',None) in list(obj.events.queue)
     assert not (tmp_path/'.venv'/'installed.json').exists()
     obj.log.close()
+
+
+def test_test_suite_key_rechecks_source_and_tests(tmp_path):
+    from tools.startup_windows import test_suite_key
+    (tmp_path/'gh3studio').mkdir()
+    (tmp_path/'tests').mkdir()
+    (tmp_path/'requirements-windows.lock').write_text('lock')
+    source=tmp_path/'gh3studio'/'cleaner.py'
+    source.write_text('value=1')
+    first=test_suite_key(tmp_path,'python','pkgs')
+    assert first==test_suite_key(tmp_path,'python','pkgs')
+    source.write_text('value=2')
+    assert first!=test_suite_key(tmp_path,'python','pkgs')
+    source.write_text('value=1')
+    (tmp_path/'tests'/'test_core.py').write_text('assert True')
+    assert first!=test_suite_key(tmp_path,'python','pkgs')
+    assert first!=test_suite_key(tmp_path,'python','changed-pkgs')

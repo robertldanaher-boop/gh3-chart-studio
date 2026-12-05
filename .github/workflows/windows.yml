@@ -36,6 +36,21 @@ jobs:
           PYTHONUNBUFFERED: '1'
         run: python -m pytest -v --tb=short -o faulthandler_timeout=120
 
+      # START_WINDOWS.cmd runs the app from a .venv, where Scripts\python.exe and
+      # pythonw.exe are redirectors to the real interpreter. Multi-core scanning
+      # starts worker processes, so check it from a venv the way users run it,
+      # and require that processes really start there (no silent thread fallback).
+      - name: Multi-core scan tests from a virtual environment
+        env:
+          QT_QPA_PLATFORM: offscreen
+          GH3_NO_UPDATE_CHECK: '1'
+          GH3_REQUIRE_PROCESSES: '1'
+          PYTHONUNBUFFERED: '1'
+        run: |
+          python -m venv --system-site-packages .venv-ci
+          .venv-ci\Scripts\python.exe -c "import sys; print(sys.executable, sys._base_executable)"
+          .venv-ci\Scripts\python.exe -m pytest -v --tb=short -o faulthandler_timeout=120 -p no:cacheprovider tests/test_parallel_work.py tests/test_session_scan.py tests/test_sources_duplicates.py
+
       - name: Read version
         id: version
         shell: pwsh
@@ -54,6 +69,19 @@ jobs:
             Write-Error "Release tag v$tag does not match app version ${{ steps.version.outputs.value }}. Bump gh3studio/__init__.py or fix the tag."
             exit 1
           }
+
+      # Always publish a Python-based ZIP for users whose browsers block
+      # unsigned installer executables. No cloud code-signing account required.
+      - name: Package portable Python source ZIP
+        shell: pwsh
+        run: python tools/package_source_zip.py
+
+      - name: Upload Python/source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: GH3ChartStudio-Python-${{ steps.version.outputs.value }}
+          path: dist/GH3ChartStudio-Python-*.zip
+          if-no-files-found: error
 
       - name: Install Inno Setup
         shell: pwsh
@@ -76,5 +104,8 @@ jobs:
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" (Get-ChildItem installer/output/*.exe).FullName --clobber
+        run: |
+          $assets = @((Get-ChildItem installer/output/*.exe).FullName)
+          $assets += @((Get-ChildItem dist/GH3ChartStudio-Python-*.zip).FullName)
+          gh release upload "${{ github.event.release.tag_name }}" $assets --clobber
         shell: pwsh
