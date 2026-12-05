@@ -435,6 +435,28 @@ def _cache_entries_for(folder,cache):
     return {key:value for key,value in (cache or {}).items() if key.casefold().startswith(prefix)}
 
 
+def _cache_entries_for_groups(groups,cache):
+    """Distribute cached hashes in one pass, not once per song.
+
+    The older implementation looped over every cached file for every song
+    (O(song_count * cache_entries)), which scales poorly after SQLite caches
+    thousands of sources. Retain ancestor-prefix semantics for nested folders,
+    but group hash entries by their actual ancestor directories.
+    """
+    targets={str(Path(folder).resolve()).casefold():index
+             for index,(folder,_) in enumerate(groups)}
+    grouped=[{} for _ in groups]
+    if not cache:return grouped
+    for key,value in cache.items():
+        parent=Path(key).parent
+        while True:
+            index=targets.get(str(parent).casefold())
+            if index is not None:grouped[index][key]=value
+            if parent==parent.parent:break
+            parent=parent.parent
+    return grouped
+
+
 def _worker_executable():
     """Windowless interpreter for scan worker processes on Windows, or None.
 
@@ -509,10 +531,11 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
         try:
             pool=ProcessPoolExecutor(max_workers=count,mp_context=_worker_context())
             pending={}
+            cache_by_group=_cache_entries_for_groups(groups,fingerprint_cache)
             for index,item in enumerate(groups):
                 if cancel():break
                 future=pool.submit(_inspect_group_in_process,item,inspect_options,
-                                   _cache_entries_for(item[0],fingerprint_cache))
+                                   cache_by_group[index])
                 pending[future]=index
             # An overall 45-second no-progress watchdog, reset on every
             # successful completion, avoids N*45 seconds of cumulative stalls.

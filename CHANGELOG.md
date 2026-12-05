@@ -1,3 +1,10 @@
+# 0.18.34 — Efficient distribution of persistent hashes to worker processes
+
+- Index cached file fingerprints by their ancestor song folders in one pass before submitting process-scan jobs. The prior per-song scan filtered every entry in the cache again, creating O(song count × cached files) overhead after persistent caching.
+- Preserves nested folder hash routing, deterministic collection ordering, thread fallback, and export-time rehashing. No chart/audio conversion changes.
+- Adds regression test for ancestor-folder routing and exact parity with existing hash selection.
+- Await Windows CI verification and Python ZIP artifact before distribution.
+
 # 0.18.33 — Persistent source fingerprint cache for repeat song scans
 
 - Added bounded per-user SQLite SHA-256 fingerprint cache (max 50,000 entries). Unchanged chart/audio files can reuse previously calculated hashes across app launches; stat signatures include device, inode, size, mtime and ctime.

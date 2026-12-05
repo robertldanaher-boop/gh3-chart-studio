@@ -191,3 +191,22 @@ def test_process_fallback_preserves_completed_rows(tmp_path,monkeypatch):
     assert metrics['process_completed_before_fallback']==1
     assert len(seen)==4  # 1 process result plus 3 threaded retries
     assert metrics['parallel']=='threads'
+
+
+def test_hash_cache_grouping_preserves_nested_folder_semantics(tmp_path):
+    """One-pass cache distribution keeps hashes for each song and descendants."""
+    one=tmp_path/'songs'/'a'
+    nested=one/'sub'
+    sibling=tmp_path/'songs'/'other'
+    for folder in (nested,sibling):folder.mkdir(parents=True,exist_ok=True)
+    groups=[(one,[]),(nested,[]),(sibling,[])]
+    key_one=str(one/'notes.chart')
+    key_nested=str(nested/'song.wav')
+    key_sibling=str(sibling/'song.wav')
+    value=((1,2,3,4,5),'a'*64)
+    cache={key_one:value,key_nested:value,key_sibling:value}
+    distributed=cleaner._cache_entries_for_groups(groups,cache)
+    assert distributed[0]=={key_one:value,key_nested:value}
+    assert distributed[1]=={key_nested:value}
+    assert distributed[2]=={key_sibling:value}
+    assert cleaner._cache_entries_for(one,cache)==distributed[0]
