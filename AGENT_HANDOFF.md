@@ -1,5 +1,5 @@
 # GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
-Updated December 4, 2026 · v0.18.32 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+Updated December 4, 2026 · v0.18.33 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
 
 ## Quick start
 - Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
@@ -35,6 +35,9 @@ Windows CI v0.18.30 passed including real venv process scanning, but a single st
 
 ## v0.18.32 — Phase 1: completion-order scanning and recovery (December 5, 2026)
 The scan now collects completed process futures in completion order with a 45s **no-progress** watchdog, not sequential `future.result(timeout=45)` calls. Finished source hashes and parsed results survive a failed pool; only missing items are retried with threads. Output order remains deterministic. Scan metrics include `process_completed_before_fallback`. Added mock regression for partial failure. Explicitly not yet implemented: persistent SQLite index, export manifest no-op, adaptive worker benchmarking, Qt virtual model, journal. Verify CI and user behavior before claiming release validation.
+
+## v0.18.33 — Persistent SHA-256 index (December 5, 2026)
+Adds `gh3studio/persistent_fingerprints.py`: per-user SQLite source hash cache persisted after complete scan, valid across launches. Uses file stat signature including ctime and inode, stores SHA-256 only, never serialized song objects; the export path still rehashes source content. Corrupt/unavailable disk cache falls back gracefully; disable with GH3_DISABLE_DISK_CACHE=1. Does not cache completed parse/analysis or skip exports yet. New unit tests verify cross-launch reuse, changed-source invalidation, corruption fallback, and opt-out. Verify CI and the user's Windows startup. Note Python tests use an isolated in-memory dictionary when PYTEST_CURRENT_TEST is set.
 
 ## Remaining work and quality gates
 - v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 passed Windows CI run 47430187536 (446 tests). v0.18.27 passed Windows CI run 47436075688 (453 tests). v0.18.28 passed Windows CI run 47438486072 (460 tests) after test fixes (test_cleaner_bulk_selection_and_visible_start now uses distinct songs, since identical fixtures are duplicates). v0.18.29 passed run 47439293090. Link only a `GH3ChartStudio-Python-0.18.30` artifact from a successful run of the branch head. Check the **new** Windows CI status before claiming success.

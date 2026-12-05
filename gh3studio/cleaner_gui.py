@@ -16,7 +16,9 @@ class CleanerPanel(QWidget):
         # One review session per window: both workspaces share file hashes and folder
         # searches, so switching between Prepare songs and Clean only, or changing an
         # option, never repeats work on unchanged files. Export always rehashes.
-        if not hasattr(owner,'collection_session'):owner.collection_session={'hashes':{},'discoveries':{}}
+        if not hasattr(owner,'collection_session'):
+            from .persistent_fingerprints import default_cache
+            owner.collection_session={'hashes':default_cache(),'discoveries':{}}
         self.session=owner.collection_session;self.fingerprint_cache=self.session['hashes']
         from .workspace import StepStrip,heading
         outer=QVBoxLayout(self);outer.setContentsMargins(18,14,18,14);outer.setSpacing(8)
@@ -326,6 +328,10 @@ class CleanerPanel(QWidget):
         if isinstance(per_root,dict):
             for root,(groups,found,complete) in per_root.items():
                 if complete:self.session['discoveries'][str(root)]=(groups,found)
+        # Persist newly computed source hashes only after the scan worker
+        # finishes. Never persist converted chart objects or manual overrides.
+        if hasattr(self.fingerprint_cache,'flush'):
+            self.fingerprint_cache.flush()
         duplicates=mark_duplicates(rows) and sum(1 for r in rows if r.get('duplicate_of'))
         self.rows=rows;self.render();self.steps.set_step(1)
         sources=len(getattr(self,'roots',[]) or [1])

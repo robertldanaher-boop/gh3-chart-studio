@@ -1,3 +1,11 @@
+# 0.18.33 — Persistent source fingerprint cache for repeat song scans
+
+- Added bounded per-user SQLite SHA-256 fingerprint cache (max 50,000 entries). Unchanged chart/audio files can reuse previously calculated hashes across app launches; stat signatures include device, inode, size, mtime and ctime.
+- User profile location: %LOCALAPPDATA%/GH3ChartStudio/fingerprints.sqlite3 on Windows. Falls back to an ordinary in-memory dictionary when database access fails. GH3_DISABLE_DISK_CACHE=1 disables persistence.
+- Cache stores only file paths, signatures and SHA-256 hex digests. It never deserializes arbitrary charts or exports and never bypasses export-time file hashing.
+- Both Prepare Songs and Clean Only share the existing collection-session cache; scan completion writes new hashes to SQLite. Added regression tests for cross-instance hits, source changes, corrupt database recovery, and safe opt-out.
+- This is the first phase of persistent indexing: parsed chart objects and metadata still undergo reinspection; persistent full-song analysis caching and skip-unchanged exports are not implemented. Check Windows CI and measure time saved before claiming improved throughput.
+
 # 0.18.32 — Completion-order process scanning and partial-result recovery
 
 - Collect process results in completion order, then return results in deterministic original folder order. A single long-running chart no longer blocks progress for finished songs.
