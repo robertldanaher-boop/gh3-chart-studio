@@ -501,7 +501,13 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
         import pickle
         count=workers or process_workers()
         try:
-            with ProcessPoolExecutor(max_workers=count,mp_context=_worker_context()) as pool:
+            # Python 3.11 does not provide a public API to force-stop a stuck
+            # ProcessPoolExecutor. Use a bounded result wait, then terminate the
+            # workers before falling back to threads. Never block startup forever.
+            from concurrent.futures import TimeoutError as FutureTimeout
+            pool=ProcessPoolExecutor(max_workers=min(count,max(1,len(groups))),mp_context=_worker_context())
+            broken=False
+            try:
                 futures=[]
                 for item in groups:
                     if cancel():break
@@ -510,9 +516,40 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                     row,entries=value
                     if fingerprint_cache is not None:fingerprint_cache.update(entries)
                     return row
-                collect(futures,unpack)
-            mode='processes';workers=count
-        except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError) as exc:
+                # Only the process path has a bounded wait; local thread scanning
+                # retains its existing behavior. 45 seconds allows slow charts.
+                def collect_process():
+                    nonlocal done
+                    try:
+                        for (folder,_),future in zip(groups,futures):
+                            if future.cancelled():break
+                            try:value=future.result(timeout=45)
+                            except FutureTimeout as exc:
+                                raise TimeoutError('A chart inspection worker did not respond within 45 seconds') from exc
+                            row=unpack(value)
+                            progress(done,len(groups),str(folder))
+                            if row is not None:rows.append(row)
+                            done+=1
+                            if cancel():
+                                for pending in futures:pending.cancel()
+                    finally:
+                        for pending in futures:pending.cancel()
+                collect_process()
+                mode='processes';workers=min(count,max(1,len(groups)))
+            except BaseException:
+                broken=True
+                raise
+            finally:
+                if broken:
+                    # Emergency-only CPython 3.11 cleanup (public kill_workers
+                    # appears only in newer Python). Do not wait for hung workers.
+                    for process in list((getattr(pool,'_processes',None) or {}).values()):
+                        try:process.terminate()
+                        except (OSError,ValueError):pass
+                    pool.shutdown(wait=False,cancel_futures=True)
+                else:pool.shutdown(wait=True)
+
+        except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,TimeoutError) as exc:
             metrics['process_fallback']=f'{type(exc).__name__}: {exc}'
             rows.clear();done=0;processes=False
     if not processes:

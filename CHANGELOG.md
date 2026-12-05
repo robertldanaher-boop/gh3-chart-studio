@@ -1,3 +1,10 @@
+# 0.18.31 — Bound multi-core scans and cache verified startup tests
+
+- Adds a 45-second maximum wait per worker result in the Python 3.11 process-pool scan. If a worker freezes, terminates outstanding worker processes and safely retries the scan with threads; logs the reason. An explicit regression simulates a hung pool without actually delaying the tests.
+- Limits spawned process count to available song folders for small selections, avoiding needless child interpreter processes. Keeps real multi-core scanning for large packs and real venv Windows CI coverage.
+- START_WINDOWS.cmd no longer executes the entire 450+ test suite on every unchanged launch: after a complete successful run, it stores a hash of app code, test code, dependency lock, Python runtime and installed packages. Any changed source/test/dependency invalidates the verification; install/repair and GH3_RUN_TESTS=1 still force full verification.
+- New tests cover source-hash invalidation and the hung-worker fallback. The user’s original files, chart output, and audio encoding are not modified. GitHub CI plus real Windows testing required before calling v0.18.31 verified.
+
 # 0.18.30 — Multi-core scanning now works when started from START_WINDOWS.cmd
 
 - **Root cause of the 0.18.29 test failure.** The app runs from its `.venv`, whose `pythonw.exe` only redirects to the real Python. Python's multiprocessing can't start workers through that redirector (CPython bpo-35797), so scan workers died and every scan quietly used threads instead of several CPU cores. Workers now start from the real Python's `pythonw.exe` (still no console windows).

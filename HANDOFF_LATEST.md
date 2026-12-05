@@ -1,5 +1,5 @@
 # GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
-Updated December 4, 2026 · v0.18.30 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+Updated December 4, 2026 · v0.18.31 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
 
 ## Quick start
 - Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
@@ -23,6 +23,10 @@ Root cause of the 0.18.29 startup failure: START_WINDOWS.cmd runs the app from `
 
 ## v0.18.29 — Windows startup parallel test fix (December 4, 2026)
 User startup log from Python 3.11.9 x64, Windows: 451 passed, 1 failed, 1 skipped. Failure `tests/test_parallel_work.py::test_process_inspection_matches_threads_and_shares_hashes`: process inspection legitimately fell back to threads on that machine, but test asserted processes regardless of process-creation restrictions. The scanner explicitly supports this fallback and reports `process_fallback` diagnostic, and another test covers forced process creation failure. Adjusted test to allow a thread fallback **only if a reason is recorded**, retaining parity, hashes, and process-mode worker-count verification. No production behavior changed. Users should continue to see normal startup once local test passes. CI verification and artifact publication pending.
+
+
+## v0.18.31 — Multiprocessing watchdog and startup performance (December 5, 2026)
+Windows CI v0.18.30 passed including real venv process scanning, but a single stuck worker could still block startup. v0.18.31 adds per-result 45-second timeout, forced process termination on failure (CPython 3.11 private _processes only in emergency), and thread fallback with diagnostic; regression simulates a stuck worker. Spawn count capped by selected songs. The launcher used to run 450+ tests every start; now after one successful full suite it records a hash of source/tests/lock/packages/interpreter and skips unchanged reruns; GH3_RUN_TESTS=1 forces all tests and installs still run them. Any code/test/dependency change triggers full verification. Check CI and downloaded ZIP before calling ready.
 
 
 ## Remaining work and quality gates

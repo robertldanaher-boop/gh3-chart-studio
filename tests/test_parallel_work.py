@@ -123,3 +123,31 @@ def test_worker_uses_real_pythonw_not_venv_redirector(tmp_path, monkeypatch):
     assert cleaner._worker_executable() == base / 'pythonw.exe'
     (base / 'pythonw.exe').unlink()                                    # no windowless build: default
     assert cleaner._worker_executable() is None
+
+
+def test_stuck_process_worker_is_terminated_then_falls_back(tmp_path,monkeypatch):
+    root=pack(tmp_path/'pack',SONGS)
+    class NeverReturns:
+        def result(self,timeout=None):
+            assert timeout==45
+            raise concurrent.futures.TimeoutError()
+        def cancelled(self):return False
+        def cancel(self):return True
+    class Worker:
+        terminated=False
+        def terminate(self):self.terminated=True
+    worker=Worker()
+    pools=[]
+    class StalledPool:
+        def __init__(self,*args,**kwargs):
+            self._processes={123:worker};self.calls=[];pools.append(self)
+        def submit(self,*args,**kwargs):return NeverReturns()
+        def shutdown(self,wait=True,cancel_futures=False):
+            self.calls.append((wait,cancel_futures))
+    monkeypatch.setattr(concurrent.futures,'ProcessPoolExecutor',StalledPool)
+    metrics={}
+    expected=inspect_groups(discover_charts(root),processes=False,workers=2)
+    actual=inspect_groups(discover_charts(root),processes=True,workers=2,scan_metrics=metrics)
+    assert comparable(actual)==comparable(expected)
+    assert worker.terminated and pools[0].calls==[(False,True)]
+    assert metrics['parallel']=='threads' and 'within 45 seconds' in metrics['process_fallback']
