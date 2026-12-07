@@ -103,34 +103,10 @@ jobs:
           GH3_APP_VERSION: ${{ steps.version.outputs.value }}
         run: |
           $version = $env:GH3_APP_VERSION
-          if ($version -notmatch '^\d+\.\d+\.\d+(\.dev\d+)?${{ steps.version.outputs.value }}
-          path: installer/output/*.exe
-
-      - name: Attach installer to the release
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $assets = @((Get-ChildItem installer/output/*.exe).FullName)
-          $assets += @((Get-ChildItem dist/GH3ChartStudio-Python-*.zip).FullName)
-          gh release upload "${{ github.event.release.tag_name }}" $assets --clobber
-        shell: pwsh
-) {
+          if ($version -notmatch '^\d+\.\d+\.\d+(\.dev\d+)?$') {
             throw "Unexpected application version format: $version"
           }
-          $numeric = ($version -replace '\.dev\d+${{ steps.version.outputs.value }}
-          path: installer/output/*.exe
-
-      - name: Attach installer to the release
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $assets = @((Get-ChildItem installer/output/*.exe).FullName)
-          $assets += @((Get-ChildItem dist/GH3ChartStudio-Python-*.zip).FullName)
-          gh release upload "${{ github.event.release.tag_name }}" $assets --clobber
-        shell: pwsh
-, '') + '.0'
+          $numeric = ($version -replace '\.dev\d+$', '') + '.0'
           $exe = Get-Item -LiteralPath "installer/output/GH3ChartStudio-Setup-$version.exe" -ErrorAction Stop
           $info = $exe.VersionInfo
           $actual = @($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart) -join '.'
