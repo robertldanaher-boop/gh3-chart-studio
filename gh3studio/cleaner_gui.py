@@ -8,6 +8,7 @@ from .cleaner import scan_charts,discover_charts,inspect_groups,inspect_chart,ex
 from .model import ChartError
 from .song_identity import FIELDS
 from .appearance import primary
+from .scan_diagnostics import ScanDiagnostics
 
 
 class CleanerPanel(QWidget):
@@ -287,9 +288,16 @@ class CleanerPanel(QWidget):
         self.source_label.setToolTip('\n'.join(str(r) for r in roots))
         self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
         options=self.inspection_options();metrics=self.scan_metrics
+        diagnostics=ScanDiagnostics()
+        self.scan_diagnostics_path=str(diagnostics.path)
         reuse=lambda root:(reuse_discovery is True or (isinstance(reuse_discovery,(set,frozenset)) and str(root) in reuse_discovery))
         reused={root:self.session['discoveries'][str(root)] for root in roots if reuse(root) and str(root) in self.session['discoveries']}
         def work(cancel):
+            # The watchdog writes independently even if the scan worker hangs.
+            with diagnostics:
+                return scan_work(cancel)
+        def scan_work(cancel):
+            diagnostics.stage('folder-discovery')
             emit=lambda done,total,name:self.owner.worker.progress.emit(done,total,name)
             per_root={};owners=[];groups=[];complete=True
             totals={'directories_visited':0,'max_depth':0,'chart_candidates':0,'discovery_seconds':0.0}
@@ -308,9 +316,12 @@ class CleanerPanel(QWidget):
                 groups+=root_groups;owners+=[root]*len(root_groups)
             metrics.update(totals,discovery_complete=complete,discovery_reused=bool(reused) and len(reused)==len(roots),sources=len(roots))
             if len(groups)>2000:raise ChartError('Over 2,000 song folders across the selected sources; select fewer folders')
-            rows=[] if cancel() else inspect_groups(groups,cancel,emit,inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=metrics)
+            diagnostics.stage('song-inspection',len(groups))
+            rows=[] if cancel() else inspect_groups(groups,cancel,emit,inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=metrics,diagnostics=diagnostics)
+            diagnostics.stage('assign-source-roots',len(groups))
             for row,root in zip(rows,owners):row['source_root']=str(root)
             if cancel():metrics['cancelled']=True
+            diagnostics.log(f'SCAN_FINISHED rows={len(rows)} total={len(groups)} metrics={metrics!r}')
             return rows,per_root
         label=('Checking songs from this session\'s folder search…' if reused and len(reused)==len(roots) else
                f'Scanning {len(roots)} source folders and preparing review…' if len(roots)>1 else 'Scanning charts and preparing cleanup review…')
@@ -324,6 +335,9 @@ class CleanerPanel(QWidget):
         roots=list(getattr(self,'roots',[]) or ([self.root] if self.root else []))
         self.scan(roots+[path],reuse_discovery={str(r) for r in roots})
     def scanned(self,result):
+        from .scan_diagnostics import append_line
+        diagnostic_path=getattr(self,'scan_diagnostics_path',None)
+        if diagnostic_path:append_line(diagnostic_path,'GUI_RESULT_BEGIN')
         rows,per_root=result if isinstance(result,tuple) else (result,None)
         if isinstance(per_root,dict):
             for root,(groups,found,complete) in per_root.items():
@@ -334,6 +348,7 @@ class CleanerPanel(QWidget):
             self.fingerprint_cache.flush()
         duplicates=mark_duplicates(rows) and sum(1 for r in rows if r.get('duplicate_of'))
         self.rows=rows;self.render();self.steps.set_step(1)
+        if diagnostic_path:append_line(diagnostic_path,f'GUI_RENDER_FINISHED rows={len(rows)}')
         sources=len(getattr(self,'roots',[]) or [1])
         if self.scan_metrics.get('cancelled'):
             total=self.scan_metrics.get('folders',0)

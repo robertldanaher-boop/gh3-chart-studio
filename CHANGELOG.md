@@ -1,3 +1,10 @@
+# 0.18.35 — Live collection scan diagnostics
+
+- New scan_diagnostics.log saved in %LOCALAPPDATA%/GH3ChartStudio on Windows. Logs every completed song, timestamps, worker PIDs, active worker START/END events, scanning stages, fallbacks, exceptions, and GUI render completion.
+- Independent watchdog records a heartbeat every 15 seconds. After 45 seconds without scan progress, writes STALL_WARNING with parent Python thread stack traces. It continues even if main scan thread is blocked in an unresolved worker or thread-fallback task.
+- Logging is observational: never skips or modifies source songs. If a thread hangs inside a native decoder, diagnostic stacks help identify where; actual recovery needs a separate bounded-task redesign.
+- Regression tests cover stalled-scan log entries and worker breadcrumbs. Check Windows CI and a real large-pack scan.
+
 # 0.18.34 — Efficient distribution of persistent hashes to worker processes
 
 - Index cached file fingerprints by their ancestor song folders in one pass before submitting process-scan jobs. The prior per-song scan filtered every entry in the cache again, creating O(song count × cached files) overhead after persistent caching.

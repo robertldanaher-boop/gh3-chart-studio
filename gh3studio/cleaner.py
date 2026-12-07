@@ -423,11 +423,18 @@ def _inspect_group(item,options,cache):
     return row
 
 
-def _inspect_group_in_process(item,options,cache_entries):
-    """Runs in a worker process. Returns the row and any new hash-cache entries."""
-    cache=dict(cache_entries)
-    row=_inspect_group(item,options,cache)
-    return row,{key:value for key,value in cache.items() if cache_entries.get(key)!=value}
+def _inspect_group_in_process(item,options,cache_entries,diagnostic_path=None):
+    """Process worker: leave a durable breadcrumb before and after inspection."""
+    if diagnostic_path:
+        from .scan_diagnostics import worker_event
+        worker_event(diagnostic_path,'START',item[0])
+    try:
+        cache=dict(cache_entries)
+        row=_inspect_group(item,options,cache)
+        return row,{key:value for key,value in cache.items() if cache_entries.get(key)!=value}
+    finally:
+        if diagnostic_path:
+            worker_event(diagnostic_path,'END',item[0])
 
 
 def _cache_entries_for(folder,cache):
@@ -485,7 +492,7 @@ def _worker_context():
     return context
 
 
-def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None,processes=None):
+def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None,processes=None,diagnostics=None):
     """Inspect each discovered song folder; rows keep discovery order.
 
     processes=None chooses separate processes for collections of PROCESS_MIN_SONGS
@@ -534,8 +541,12 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
             cache_by_group=_cache_entries_for_groups(groups,fingerprint_cache)
             for index,item in enumerate(groups):
                 if cancel():break
-                future=pool.submit(_inspect_group_in_process,item,inspect_options,
-                                   cache_by_group[index])
+                if diagnostics:
+                    future=pool.submit(_inspect_group_in_process,item,inspect_options,
+                                       cache_by_group[index],str(diagnostics.path))
+                else:
+                    future=pool.submit(_inspect_group_in_process,item,inspect_options,
+                                       cache_by_group[index])
                 pending[future]=index
             # An overall 45-second no-progress watchdog, reset on every
             # successful completion, avoids N*45 seconds of cumulative stalls.
@@ -551,11 +562,13 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                     if fingerprint_cache is not None:fingerprint_cache.update(entries)
                     if row is not None:results_by_index[index]=row
                     completed_in_process+=1
+                    if diagnostics:diagnostics.progress(completed_in_process,len(groups),str(groups[index][0]))
                     progress(completed_in_process,len(groups),str(groups[index][0]))
                     deadline=time.monotonic()+45
             mode='processes';workers=count
         except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,TimeoutError) as exc:
             metrics['process_fallback']=f'{type(exc).__name__}: {exc}'
+            if diagnostics:diagnostics.log('POOL_FALLBACK '+metrics['process_fallback'])
             failed=True;processes=False
         except BaseException:
             failed=True
@@ -571,6 +584,7 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                     pool.shutdown(wait=False,cancel_futures=True)
                 else:pool.shutdown(wait=True)
     if not processes and not cancel():
+        if diagnostics:diagnostics.stage('thread-recovery' if metrics.get('process_fallback') else 'thread-inspection',len(groups))
         # Preserve the finished results across a broken pool and only retry the
         # missing chart folders. Threaded work keeps deterministic output order.
         from concurrent.futures import ThreadPoolExecutor
@@ -583,6 +597,7 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                 if cancel():break
                 row=one(index)
                 if row is not None:results_by_index[index]=row
+                if diagnostics:diagnostics.progress(len(results_by_index),len(groups),str(groups[index][0]))
                 progress(len(results_by_index),len(groups),str(groups[index][0]))
         else:
             with ThreadPoolExecutor(max_workers=workers,thread_name_prefix='gh3-scan') as pool:
@@ -594,6 +609,7 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                     future=next(f for f,i in pending.items() if i==index)
                     row=future.result()
                     if row is not None:results_by_index[index]=row
+                    if diagnostics:diagnostics.progress(len(results_by_index),len(groups),str(groups[index][0]))
                     progress(len(results_by_index),len(groups),str(groups[index][0]))
     rows=[results_by_index[i] for i in sorted(results_by_index)]
     done=len(rows)
