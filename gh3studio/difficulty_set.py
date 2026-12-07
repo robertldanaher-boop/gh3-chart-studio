@@ -2,6 +2,7 @@
 from copy import deepcopy
 import random
 from .model import Note, ChartError
+from .sustain_index import SustainIndex
 from .editing import remove_orange_to_medium, prepare_cleanup
 
 
@@ -9,19 +10,19 @@ def limited_track(song,source,target,lanes,preserve_sustains,seed):
     """Keep allowed gems; place excluded sustains on a repeatable playable lane."""
     original=song.tracks[source];notes=[n for n in original if n.lane<lanes]
     rng=random.Random(seed);transfers=[]
+    index=SustainIndex(notes)
     for note in sorted(n for n in original if n.lane>=lanes and n.length and preserve_sustains):
-        simultaneous={n.lane:n for n in notes if n.tick==note.tick}
+        simultaneous=index.advance(note.tick)
         def clear(lane):
             end=note.tick+max(note.length,simultaneous.get(lane,Note(0,0)).length)
-            return not any(n.lane==lane and n.tick!=note.tick and
-                           (n.tick<note.tick<n.tick+n.length or note.tick<n.tick<end) for n in notes)
+            return not index.conflicts(lane,end)
         free=[l for l in range(lanes) if clear(l)]
         candidates=[l for l in free if l in simultaneous] or free or list(range(lanes))
         lane=rng.choice(candidates);previous=simultaneous.get(lane)
         length=max(note.length,previous.length if previous else 0)
-        if previous:notes.remove(previous)
-        notes.append(Note(note.tick,lane,length))
+        index.replace(previous,Note(note.tick,lane,length))
         transfers.append(dict(tick=note.tick,source_lane=note.lane,lane=lane,length=length))
+    notes=index.notes()
     fallback=False
     if not notes:
         # Never insert a token placeholder. Retain the authored event rhythm.

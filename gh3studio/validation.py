@@ -31,7 +31,7 @@ def validate(song, require_medium=False, *, learning_only=False):
                 (warnings if learning_only else errors).append(f'Same-lane sustain overlap in {diff} at {note.tick}')
             ends[note.lane]=max(ends.get(note.lane,0),note.tick+note.length)
         for p in song.phrases.get(diff,[]):
-            if p.tick<0 or p.length<=0 or p.tick+p.length>0x0fffffff or p.kind not in (0,1,2): errors.append('Invalid special phrase')
+            if p.tick<0 or p.length<=0 or p.tick+p.length>0x0fffffff or p.kind not in (0,1,2): errors.append(f'Invalid special phrase in {diff}: kind={p.kind}, tick={p.tick}, length={p.length}')
         for kind in (0,1,2):
             previous_end=-1
             for p in sorted((p for p in song.phrases.get(diff,[]) if p.kind==kind),key=lambda p:p.tick):

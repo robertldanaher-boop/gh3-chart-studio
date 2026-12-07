@@ -1,3 +1,4 @@
+from .sustain_index import SustainIndex
 """Explicit, reviewable working-copy repairs and timing edits."""
 import copy
 import math
@@ -46,7 +47,8 @@ def shift_timing(song, milliseconds):
     if float(song.metadata.get('Offset','0'))!=0:raise ChartError('Use a zero-Offset chart before applying a timing shift')
     if any(not is_flip(m) for markers in song.modifiers.values() for _,m in markers):raise ChartError('Review marker cleanup before shifting the complete chart')
     result=copy.deepcopy(song);clock=TempoClock(song);delta=milliseconds/1000
-    def move(tick):return clock.tick(song.seconds(tick)+delta)
+    seconds=song.seconds_clock()
+    def move(tick):return clock.tick(seconds(tick)+delta)
     for difficulty,notes in song.tracks.items():
         result.tracks[difficulty]=[Note(move(n.tick),n.lane,move(n.tick+n.length)-move(n.tick)) for n in notes]
     for difficulty,phrases in song.phrases.items():
@@ -62,7 +64,8 @@ def timeline(song,difficulty,threshold_beats=1/3):
     """Conservative natural-HOPO candidates, not a GH3 engine simulation."""
     from .hopo import effective_states
     states=effective_states(song,difficulty,1/threshold_beats)
-    return [(song.seconds(n.tick),song.seconds(n.tick+n.length),n.lane,states.get(n.tick,False))
+    seconds=song.seconds_clock()
+    return [(seconds(n.tick),seconds(n.tick+n.length),n.lane,states.get(n.tick,False))
             for n in sorted(song.tracks.get(difficulty,[]))]
 
 
@@ -79,14 +82,13 @@ def remove_orange_to_medium(song,source,*,strict=True,orange_sustains_to_blue=Fa
     mapped=[n for n in original if n.lane==4 and n.length>0] if (orange_sustains_to_blue or randomize_orange_sustains) else []
     transfers=[]
     rng=random.Random(sustain_seed)
+    index=SustainIndex(remaining) if mapped else None
     for note in sorted(mapped):
-        simultaneous={n.lane:n for n in remaining if n.tick==note.tick}
+        simultaneous=index.advance(note.tick)
         def conflicts(lane):
             existing=simultaneous.get(lane)
             end=note.tick+max(note.length,existing.length if existing else 0)
-            return any(n.lane==lane and n.tick!=note.tick and
-                       ((n.tick<note.tick and n.tick+n.length>note.tick) or
-                        note.tick<n.tick<end) for n in remaining)
+            return index.conflicts(lane,end)
         clear=[lane for lane in range(4) if not conflicts(lane)]
         if randomize_orange_sustains:
             candidates=[lane for lane in clear if lane in simultaneous] or clear
@@ -96,12 +98,11 @@ def remove_orange_to_medium(song,source,*,strict=True,orange_sustains_to_blue=Fa
         conflict=conflicts(lane)
         existing=simultaneous.get(lane)
         length=max(note.length,existing.length if existing else 0)
-        if existing:remaining.remove(existing)
-        remaining.append(Note(note.tick,lane,length))
+        index.replace(existing,Note(note.tick,lane,length))
         transfers.append(dict(tick=note.tick,lane=lane,orange_length=note.length,
                               previous_length=existing.length if existing else None,
                               result_length=length,conflict=conflict))
-    if mapped:remaining.sort()
+    if mapped:remaining=index.notes()
     if not remaining:raise ChartError('Removing Orange would leave Medium empty; no output created')
     previous_end=0
     for tick,items in groupby(sorted(remaining),key=lambda n:n.tick):

@@ -496,7 +496,6 @@ class Window(QMainWindow):
                 for name,attr in [('Density','density'),('Chords','chords'),('Movement','movement')]: self.sliders[name].setValue(getattr(settings,attr))
             except Exception as e: self.job_failed(str(e))
     def open_scan_log(self):
-        """Use one modeless live console, available during and after worker hangs."""
         from .scan_console import ScanConsole
         if self.scan_console is None:
             self.scan_console=ScanConsole(self)

@@ -100,7 +100,8 @@ class SynchronizationDialog(QDialog):
             self.shift.setValue(value)
         self.changed()
     def preview_notes(self,*args):
-        self.highway.notes=[(self.song.seconds(n.tick),self.song.seconds(n.tick+n.length),n.lane,False)
+        seconds=self.song.seconds_clock()
+        self.highway.notes=[(seconds(n.tick),seconds(n.tick+n.length),n.lane,False)
                             for n in self.song.tracks.get(self.difficulty.currentText(),[])]
         self.highway.shift=self.shift.value()/1000;self.highway.update()
     def changed(self,*args):

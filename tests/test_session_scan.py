@@ -163,7 +163,7 @@ def test_scan_log_button_visible_and_usable_during_work(app,tmp_path,monkeypatch
     from gh3studio import scan_diagnostics
     import time
     logfile=tmp_path/'scan_diagnostics.log'
-    logfile.write_text('STALL_WARNING\\n',encoding='utf-8')
+    logfile.write_text('STALL_WARNING\n',encoding='utf-8')
     monkeypatch.setattr(scan_diagnostics,'log_path',lambda:logfile)
     window=Window();window.show();app.processEvents()
     assert window.view_scan_log.isVisible()

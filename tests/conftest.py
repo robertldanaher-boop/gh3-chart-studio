@@ -11,6 +11,35 @@ import sys
 import threading
 
 import pytest
+import tempfile
+from pathlib import Path
+
+# Set before test collection, so imports and spawned workers are isolated too.
+_test_data = tempfile.TemporaryDirectory(prefix='gh3studio-pytest-')
+_original_data_env = {key: os.environ.get(key) for key in ('LOCALAPPDATA', 'APPDATA', 'XDG_CACHE_HOME')}
+for _key in _original_data_env:
+    _folder = Path(_test_data.name) / _key
+    _folder.mkdir()
+    os.environ[_key] = str(_folder)
+
+# QSettings uses the Windows registry by default; keep default app settings in
+# the same temporary test root as logs and checkpoints instead.
+try:
+    from PySide6.QtCore import QSettings
+except ImportError:
+    QSettings=None
+if QSettings is not None:
+    QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+    for scope in (QSettings.Scope.UserScope,QSettings.Scope.SystemScope):
+        QSettings.setPath(QSettings.Format.IniFormat,scope,str(Path(_test_data.name)/'qt-settings'))
+
+def pytest_unconfigure(config):
+    for key, value in _original_data_env.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    _test_data.cleanup()
 
 HANG_LIMIT_SECONDS = float(os.environ.get("GH3_TEST_HANG_LIMIT", "150"))
 

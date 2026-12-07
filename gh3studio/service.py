@@ -9,6 +9,7 @@ from .midiio import read_midi
 from .validation import ensure_valid
 from .model import ChartError, Note
 from . import __version__
+from .text_encoding import read_song_text
 
 def load(path, phrase_mode='modern', *, learning_only=False, cleanup=False, strip_guitar_sysex=False):
     path=Path(path)
@@ -19,7 +20,13 @@ def load(path, phrase_mode='modern', *, learning_only=False, cleanup=False, stri
     ini=path.parent/'song.ini'
     if ini.exists():
         parser=configparser.ConfigParser(interpolation=None,strict=False)
-        parser.read(ini,encoding='utf-8-sig')
+        text, encoding = read_song_text(ini)
+        try:
+            parser.read_string(text, source=str(ini))
+        except configparser.Error as exc:
+            raise ChartError(f'{ini}: invalid INI metadata: {exc}') from exc
+        if encoding not in ('utf-8', 'utf-8-sig'):
+            song.warnings.append(f'{ini.name}: decoded {encoding} text; exports use UTF-8.')
         if parser.has_section('song'):
             from .song_identity import FIELDS
             song.ini_metadata=dict(parser.items('song'))
@@ -65,7 +72,8 @@ def export_bundle(song, report, destination, source_path=None):
             if [t for t,_ in reopened.tempos]!=[t for t,_ in song.tempos]: raise ChartError('Tempo position mismatch')
             end=max(n.tick+n.length for ns in song.tracks.values() for n in ns)
             probes={end}|{t for t,_ in song.tempos}
-            drift=max(abs(reopened.seconds(t)-song.seconds(t)) for t in probes)
+            source_seconds=song.seconds_clock(); reopened_seconds=reopened.seconds_clock()
+            drift=max(abs(reopened_seconds(t)-source_seconds(t)) for t in probes)
             if drift>0.001: raise ChartError(f'{name}: tempo representation drift exceeds 1 ms ({drift*1000:.3f} ms)')
             checks[name]={'reopened':True,'medium_orange_gems':0,'max_tempo_boundary_drift_ms':drift*1000,
                           'sha256':hashlib.sha256((staging/name).read_bytes()).hexdigest()}

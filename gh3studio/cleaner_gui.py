@@ -76,7 +76,7 @@ class CleanerPanel(QWidget):
         # Text boxes would swallow a dropped folder as typed text (hiding every row or
         # replacing the output path); let the drop reach the window, which scans it.
         self.search.setAcceptDrops(False);self.search.textChanged.connect(self.filter_rows);row.addWidget(self.search,1)
-        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates']);self.filter.currentIndexChanged.connect(self.filter_rows);row.addWidget(self.filter)
+        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates','Time signature tests']);self.filter.currentIndexChanged.connect(self.filter_rows);row.addWidget(self.filter)
         self.select_all=QPushButton('Select all');self.select_all.clicked.connect(lambda:self.set_checked(True));row.addWidget(self.select_all)
         self.select_ready=QPushButton('Ready only');self.select_ready.clicked.connect(lambda:self.set_checked(True,ready_only=True));row.addWidget(self.select_ready)
         self.select_none=QPushButton('Clear');self.select_none.clicked.connect(lambda:self.set_checked(False));row.addWidget(self.select_none)
@@ -127,6 +127,9 @@ class CleanerPanel(QWidget):
         self.test_export_button.setToolTip('Export only checked songs with reviewed MIDI SysEx, odd-meter or high-density fixes into a separate compatibility-test folder. Normal exports are untouched.')
         self.test_export_button.clicked.connect(self.export_reviewed_tests)
         test_row.addWidget(self.test_export_button)
+        self.meter_test_button=QPushButton('Export time-signature tests')
+        self.meter_test_button.clicked.connect(self.export_time_signature_tests)
+        self.meter_test_button.hide();test_row.addWidget(self.meter_test_button)
         test_row.addStretch(1)
         self.export_button=QPushButton('Start cleaning');primary(self.export_button);self.export_button.clicked.connect(self.browse_export);row.addWidget(self.export_button,1)
         self.table.itemChanged.connect(self.selection_changed);self.selection_changed()
@@ -221,7 +224,7 @@ class CleanerPanel(QWidget):
         for i,row in enumerate(self.rows):
             text=' '.join([row['path'],*row['metadata'].values()]).casefold()
             duplicate=bool(row.get('duplicate_of'))
-            visible=(not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate))
+            visible=(not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate and not row.get('meter_test')) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate) or (mode==4 and bool(row.get('meter_test')) and not duplicate))
             self.table.setRowHidden(i,not visible)
         if self.table.currentRow()>=0 and self.table.isRowHidden(self.table.currentRow()):
             self.table.clearSelection();self.table.setCurrentCell(-1,-1)
@@ -230,15 +233,17 @@ class CleanerPanel(QWidget):
     def selection_changed(self,*args):
         if hasattr(self,'skip_button'):self.skip_button.hide()  # the offer was for the previous selection
         checked=sum(self.table.item(i,0) is not None and self.table.item(i,0).checkState()==Qt.Checked for i in range(len(self.rows)))
-        blocked=sum(bool(r['errors']) and not r.get('duplicate_of') for r in self.rows)
+        blocked=sum(bool(r['errors']) and not r.get('duplicate_of') and not r.get('meter_test') for r in self.rows)
+        meter_count=sum(bool(r.get('meter_test')) and not r.get('duplicate_of') for r in self.rows)
         duplicates=sum(bool(r.get('duplicate_of')) for r in self.rows)
-        self.selection_summary.setText(f'{checked} checked of {len(self.rows)} • {blocked} blocked / need help'+(f' • {duplicates} duplicates' if duplicates else '')+' • Selection applies to the whole queue')
+        self.selection_summary.setText(f'{checked} checked of {len(self.rows)} • {blocked} blocked / need help'+(f' • {duplicates} duplicates' if duplicates else '')+(f' • {meter_count} set aside for meter tests' if meter_count else '')+' • Selection applies to the whole queue')
+        self.meter_test_button.setVisible(any(r.get('meter_test') and not r.get('duplicate_of') for r in self.rows))
         self.export_button.setText(f'Start cleaning · {checked} '+('song' if checked==1 else 'songs') if checked else 'Start cleaning')
         if self.four_fret:self.export_button.setText(f'Prepare && export · {checked} songs')
     def set_checked(self,checked,ready_only=False):
         if self.owner.busy():return
         self.table.blockSignals(True)
-        for i,row in enumerate(self.rows):self.table.item(i,0).setCheckState(Qt.Checked if checked and (not ready_only or (not row['errors'] and not row.get('duplicate_of'))) else Qt.Unchecked)
+        for i,row in enumerate(self.rows):self.table.item(i,0).setCheckState(Qt.Checked if checked and not row.get('meter_test') and (not ready_only or (not row['errors'] and not row.get('duplicate_of'))) else Qt.Unchecked)
         self.table.blockSignals(False);self.approve.setChecked(False);self.selection_changed()
         self.status.setText('Selection updated. Blocked songs cannot export; their reasons will be recorded in the results. Review changes, approve the reviewed changes, then export.' if checked else 'Selection cleared.')
     def default_export_destination(self):
@@ -408,6 +413,7 @@ class CleanerPanel(QWidget):
         fallback=Path(row['path']).parent.name if Path(row['path']).suffix.lower() in ('.chart','.mid','.midi') else Path(row['path']).name
         duplicate=row.get('duplicate_of')
         status=('Duplicate · skipped ('+duplicate['reason']+' as '+duplicate['path']+')' if duplicate else
+                'Set aside for time-signature testing' if row.get('meter_test') else
                 'BLOCKED: '+'; '.join(row['errors']) if row['errors'] else ('Ready · '+str(len(row['changes']))+' repairs' if row['changes'] else 'Ready · no note repairs'))
         return [row['metadata'].get('Name','') or fallback,row['metadata'].get('Artist','') or '(missing)',status,row['path']]
     def set_row_cells(self,index,row,check_state):
@@ -415,7 +421,8 @@ class CleanerPanel(QWidget):
         check=self.table.item(index,0)
         if check is None:
             check=QTableWidgetItem();check.setFlags(Qt.ItemIsEnabled|Qt.ItemIsSelectable|Qt.ItemIsUserCheckable);self.table.setItem(index,0,check)
-        check.setCheckState(check_state)
+        check.setFlags(Qt.ItemIsEnabled|Qt.ItemIsSelectable|(Qt.ItemIsUserCheckable if not row.get('meter_test') else Qt.ItemFlag.NoItemFlags))
+        check.setCheckState(Qt.Unchecked if row.get('meter_test') else check_state)
         for col,value in enumerate(self.row_values(row),1):
             item=self.table.item(index,col)
             if item is None:item=QTableWidgetItem();self.table.setItem(index,col,item)
@@ -581,7 +588,7 @@ class CleanerPanel(QWidget):
         output=Path(self.output_path.text().strip()).resolve()
         if self.root and not self.output_is_safe(output):
             self.status.setText('Cannot start: output must be outside the scanned source folders. Change output folder above.');return
-        checked=[row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked]
+        checked=[row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked and not row.get('meter_test')]
         blocked=[row for row in checked if row['errors'] or row['song'] is None]
         if blocked:
             self.show_blocked(blocked,len(checked)-len(blocked));return
@@ -606,6 +613,34 @@ class CleanerPanel(QWidget):
         self.skip_button.hide()
         if self.owner.busy() or not self.output_path.text().strip():return
         self.export_to(Path(self.output_path.text().strip()),skip_blocked=True)
+    def export_time_signature_tests(self):
+        from .cleaner import export_meter_tests
+        if self.owner.busy() or not self.approve.isChecked():
+            self.status.setText('Review and approve changes before experimental export.');return
+        if not self.output_path.text().strip():return
+        path=Path(self.output_path.text().strip()).resolve()
+        if not self.output_is_safe(path):self.status.setText('Choose an output outside the source folders.');return
+        roots=self.source_roots();plan=self.output_plan(path);options=self.inspection_options()
+        from .cleaner import safe_export_destination
+        if not all(safe_export_destination(root,dest/'Time signature tests') for root in roots for dest in plan.values()):
+            self.status.setText('Unsafe time-signature test destination.');return
+        candidates=[r for r in self.rows if r.get('meter_test') and not r.get('duplicate_of')]
+        if not candidates:return
+        def work(cancel):
+            results=[]
+            for root in roots:
+                if cancel():break
+                batch=[r for r in candidates if Path(r['path']).resolve().is_relative_to(root)]
+                if batch:
+                    results+=export_meter_tests(batch,plan[root],root,options,cancel,self.owner.worker.progress.emit)
+            return results
+        def ready(results):
+            self.last_output=path
+            self.status.setText(f'Time-signature test export: {sum(r["status"]=="exported" for r in results)} exported; {sum(r["status"]=="failed" for r in results)} failed. See Time signature tests / cleanup.log.')
+            self.results.setPlainText('\n'.join(str(r.get('folder') or r.get('error') or r['source']) for r in results))
+            self.detail_tabs.setCurrentWidget(self.results);self.approve.setChecked(False)
+        self.owner.run_job('Exporting experimental time-signature pairs…',work,ready,True)
+
     def export_reviewed_tests(self):
         """Stage only explicitly reviewed compatibility repairs outside normal output."""
         if self.owner.busy() or not self.rows:return
@@ -630,7 +665,7 @@ class CleanerPanel(QWidget):
         if self.owner.busy() or not self.approve.isChecked():return
         selected=list(selected_rows) if selected_rows is not None else [row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked]
         skipped=[row for row in selected if row['errors'] or row['song'] is None] if skip_blocked else []
-        selected=[row for row in selected if row not in skipped]
+        selected=[row for row in selected if row not in skipped and not row.get('meter_test')]
         if not selected:self.status.setText('Check at least one song.');return
         path=Path(path).resolve()
         if not self.output_is_safe(path):self.status.setText('Cannot start: output must be outside source, or inside the dedicated GH3 output folder on Desktop.');return
@@ -639,6 +674,8 @@ class CleanerPanel(QWidget):
             # Unchecked duplicates are recorded in the log so every scanned song is accounted for.
             skipped+=[dict(row,skip_reason='Duplicate ('+row['duplicate_of']['reason']+') of '+row['duplicate_of']['path'])
                       for i,row in enumerate(self.rows) if row.get('duplicate_of') and self.table.item(i,0).checkState()!=Qt.Checked]
+        if selected_rows is None:
+            skipped += [dict(r,skip_reason='Set aside for time-signature testing') for r in self.rows if r.get('meter_test') and not r.get('duplicate_of')]
         plan=self.output_plan(path);roots=self.source_roots()
         def root_of(row):
             source=Path(row.get('source_root') or row['path']).resolve()
@@ -671,7 +708,7 @@ class CleanerPanel(QWidget):
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
         self.export_button.setEnabled(not busy and bool(self.rows))
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)

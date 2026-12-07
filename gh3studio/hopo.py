@@ -1,6 +1,7 @@
 """Conservative TheGHOST .chart HOPO assistance; runtime acceptance is required."""
 import copy
 from itertools import groupby
+from bisect import bisect_left
 from .model import ChartError
 
 
@@ -12,14 +13,22 @@ def events(song,difficulty):return [(tick,list(items)) for tick,items in groupby
 
 def natural_states(song,difficulty,measure=2.95):
     if measure<=0:raise ChartError('HOPO measure must be positive')
+    seconds=song.seconds_clock()
+    signatures=[(int(seconds(t)*1000), n) for t,n,_ in song.signatures]
+    signature_times=[t for t,_ in signatures]
+    ordered=all(a<=b for a,b in zip(signature_times,signature_times[1:]))
     previous=None;result={}
     for tick,notes in events(song,difficulty):
         beat=tick//song.resolution
-        now=int(song.seconds(tick)*1000)
-        period=int(song.seconds((beat+1)*song.resolution)*1000)-int(song.seconds(beat*song.resolution)*1000)
+        now=int(seconds(tick)*1000)
+        period=int(seconds((beat+1)*song.resolution)*1000)-int(seconds(beat*song.resolution)*1000)
         numerator=4
-        for t,n,_ in song.signatures:
-            if int(song.seconds(t)*1000)<now:numerator=n
+        if ordered:
+            index=bisect_left(signature_times,now)-1
+            if index>=0:numerator=signatures[index][1]
+        else:
+            for signature_ms,n in signatures:
+                if signature_ms<now:numerator=n
         lanes={n.lane for n in notes}
         result[tick]=bool(previous and len(notes)==1 and lanes.isdisjoint(previous[1]) and
                           int(now-period*(4/numerator)/measure)<=previous[0])
@@ -115,7 +124,7 @@ def authored_marker_counts(song, difficulty):
     return {'forced': kinds.count('flip'), 'tap': kinds.count('tap')}
 
 
-def restore_hopo_intent(cleaned, original, sources, measure=2.95):
+def restore_hopo_intent(cleaned, original, sources, measure=2.95, *, include_natural=False):
     """Write TheGHOST N 5 flips into cleaned (markers already removed).
 
     sources: {output difficulty: original difficulty whose authored intent applies}.
@@ -125,7 +134,7 @@ def restore_hopo_intent(cleaned, original, sources, measure=2.95):
     report = {}
     for difficulty, source in sources.items():
         counts = authored_marker_counts(original, source)
-        if not cleaned.tracks.get(difficulty) or not (counts['forced'] or counts['tap']):
+        if not cleaned.tracks.get(difficulty) or not (include_natural or counts['forced'] or counts['tap']):
             continue
         intended = authored_states(original, source)
         natural = natural_states(cleaned, difficulty, measure)

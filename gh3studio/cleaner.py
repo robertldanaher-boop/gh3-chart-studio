@@ -104,7 +104,7 @@ def planned_song_info_changes(row,metadata,keep_original_audio=False):
     return [] if reuse else changes
 
 
-def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False,keep_original_audio=True):
+def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False,keep_original_audio=True,meter_variant=None):
     path=Path(path).resolve()
     row={'path':str(path),'errors':[],'warnings':[],'changes':[],'metadata':{k:v for k,v in (metadata or {}).items() if k in FIELDS},'audio':str(audio) if audio else '','song':None,'hashes':{}}
     # Per-song timing (seconds) for the scan report: chart reading, audio checks,
@@ -181,12 +181,26 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
         if missing:row['warnings'].append('Optional metadata missing: '+', '.join(missing))
         if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
         with scan_stage('normalize-meter',path):
-            meter_changes,unresolved=rewrite_meters_as_quarters(song,neutralize_odd_meters=neutralize_odd_meters)
+            original_signatures=list(song.signatures)
+            if meter_variant=='as charted':
+                meter_changes,unresolved=[],[]
+            elif meter_variant=='4-4':
+                song.signatures=[(t,4,4) for t,_,_ in original_signatures]
+                meter_changes=[{'action':'experimental meter conversion','tick':t,'from':f'{n}/{d}','to':'4/4'} for t,n,d in original_signatures if (n,d)!=(4,4)]
+                unresolved=[]
+            else:
+                meter_changes,unresolved=rewrite_meters_as_quarters(song,neutralize_odd_meters=neutralize_odd_meters)
+            if unresolved:row['meter_test']=unresolved
+            if meter_variant:row['meter_variant']=meter_variant
         row['changes']+=meter_changes
         if any(c['action']=='neutralize unsupported meter to 4/4' for c in meter_changes):
             row['warnings'].append('Reviewed odd-meter compatibility: note/phrase ticks and tempo are preserved, but bar grouping and meter-dependent gameplay may differ. Verify timing, HOPOs and phrases in TheGHOST and Dolphin.')
-        if unresolved:raise ChartError('Time signature '+', '.join(unresolved)+' has no exact x/4 equivalent; TheGHOST reads every signature as x/4. '
-                                       'Correct the meter in an editor (tempo and notes will not be guessed)')
+        if unresolved:row['errors'].append('Time signature '+', '.join(unresolved)+' has no exact x/4 equivalent; set aside for time-signature testing')
+        # Use a common 4/4 lead-in for both A/B variants. Otherwise a positive
+        # delay could shift the variants by different numbers of ticks.
+        experimental_sync=bool(meter_variant or unresolved)
+        target_signatures=list(song.signatures)
+        if experimental_sync:song.signatures=[(t,4,4) for t,_,_ in target_signatures]
         from .synchronization import timing_values,normalize,inspect_anchors
         offset,delay=timing_values(song)
         for p in (path,path.parent/'song.ini'):
@@ -226,6 +240,11 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             row['synchronization']=plan;row['changes'].append(plan)
         if (offset or delay) and 'synchronization' not in row and sync_review is None:
             row['errors'].append('Automatic synchronization needs readable matching audio')
+        if experimental_sync:
+            lead=row.get('synchronization',{}).get('chart_lead_ticks',0)
+            song.signatures=[(t+lead if t else 0,n,d) for t,n,d in target_signatures]
+            if row.get('synchronization'):
+                row['synchronization']['meter_test_lead_in']='Common 4/4 lead-in for both experimental variants'
         row['changes']+=planned_song_info_changes(row,song.metadata,keep_original_audio)
         if medium_source is not None:
             from .song_export import prepare_medium
@@ -262,6 +281,15 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             if not any(clean.tracks.values()):row['errors'].append('Cleanup would leave no playable guitar notes')
             row['warnings']+=song.warnings
             row['warnings']+=['All guitar difficulties are cleaned. Forced notes are kept as TheGHOST flips (set its HOPO measure to 2.95); tap notes become forced HOPOs; open notes are removed.','Other instrument chart sections and artwork are not included.','Metadata values require your verification; structural checks cannot prove factual correctness.']
+        if meter_variant or meter_changes:
+            from .hopo import restore_hopo_intent
+            if medium_source is None:
+                intent_sources={d:d for d in clean.tracks}
+            else:
+                filled=conversion['difficulty_completion']['filled_from_source']
+                intent_sources={d:source if d in ('Easy','Medium') or d in filled else d for d in clean.tracks}
+            intent=restore_hopo_intent(clean,song,intent_sources,include_natural=True)
+            row['changes'].append({'action':'recompute meter-dependent HOPO intent','difficulties':intent})
         # Opt-in only: reduce over-limit tracks in a separate export working copy.
         # The source Song and MIDI/chart files stay unchanged. Keep the normal
         # GH3 audit as the final gate before any output is written.
@@ -802,6 +830,9 @@ def _export_one(row,folder,keep_original_audio):
         timing['verify_sources']=round(time.perf_counter()-mark,3)
         song=copy.deepcopy(row['song'])
         report={'operation':'clean-all-guitar-difficulties','cleanup_changes':row['changes'],'warnings':row['warnings'],'source_hashes':row['hashes']}
+        if row.get('meter_variant'):
+            report['experimental_meter_variant']=row['meter_variant']
+            report['warnings']=list(report['warnings'])+['Experimental meter test; Wii gameplay not verified.']
         if row.get('conversion'):
             report['operation']='bulk-four-fret-medium';report['conversion']=row['conversion']
         if row.get('sync_source'):report['source_ini_metadata']=dict(row['sync_source'].ini_metadata)
@@ -812,7 +843,7 @@ def _export_one(row,folder,keep_original_audio):
         if row.get('audio_stems'):lines.append('AUDIO TRACKS | mixing '+', '.join(Path(p).name for p in row['audio_stems']))
         mark=time.perf_counter()
         details=export_song_folder(song,report,folder,row.get('audio_stems') or row['audio'],row['path'],clean_all=True,
-                                   audio_padding_frames=sync.get('audio_padding_frames',0),overwrite=True,keep_original_audio=keep_original_audio)
+                                   audio_padding_frames=sync.get('audio_padding_frames',0),overwrite=True,keep_original_audio=keep_original_audio,experimental_meter=row.get('meter_variant')=='as charted')
         audio=details['audio_export']
         timing['audio']=audio.get('seconds',0);timing['audio_operation']=audio.get('operation','')
         timing['chart_and_files']=round(time.perf_counter()-mark-timing['audio'],3)
@@ -868,7 +899,12 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
     for row in rows:
         folder=None
         if not row['errors'] and row['song'] is not None:
-            folder=export_folder_path(dest,row['song'].metadata,row['path'],reserved);reserved.add(folder.name.casefold())
+            identity=row['song'].metadata
+            if row.get('meter_variant'):
+                suffix=' [TS '+row['meter_variant']+']'
+                title=identity.get('Name','Song')
+                identity=dict(identity,Name=title[:-len(suffix)][:48-len(suffix)].rstrip()+suffix)
+            folder=export_folder_path(dest,identity,row['path'],reserved);reserved.add(folder.name.casefold())
         folders.append(folder)
     def summary(final=False):
         data={'results':results,'requested':len(rows),'skipped':len(skipped),'processed':len(results)-len(skipped)}
@@ -898,3 +934,48 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
     log(f'FINISHED | exported={sum(r["status"]=="exported" for r in results)} | failed={sum(r["status"]=="failed" for r in results)} | '
         f'skipped={len(skipped)} | unprocessed={len(rows)-processed} | cancelled={bool(cancel())} | seconds={round(time.perf_counter()-started,1)}')
     return results
+
+
+def meter_test_rows(rows, options=None, cancel=lambda:False, progress=lambda *args:None):
+    """Freshly inspect both experimental copies; never reuse checkpoint Song objects."""
+    options=dict(options or {})
+    options.pop('meter_variant',None)
+    options['neutralize_odd_meters']=False
+    candidates=[r for r in rows if r.get('meter_test') and not r.get('duplicate_of')]
+    result=[]
+    for index,row in enumerate(candidates):
+        pair=[]
+        for variant in ('as charted','4-4'):
+            if cancel():return result
+            refreshed=inspect_chart(row['path'],audio=row.get('audio') if row.get('manual_audio') else None,
+                metadata=row.get('metadata') or None,sync_review=row.get('sync_review'),meter_variant=variant,**options)
+            suffix=' [TS '+variant+']'
+            refreshed['metadata']['Name']=refreshed['metadata'].get('Name','Song')+suffix
+            if refreshed['song'] is not None:refreshed['song'].metadata['Name']=refreshed['metadata']['Name']
+            refreshed['source_root']=row.get('source_root')
+            pair.append(refreshed)
+            progress(index*2+len(pair),len(candidates)*2,refreshed['metadata']['Name'])
+        # Refuse mismatched input snapshots or differing note/tempo/padding data.
+        if all(r['song'] is not None for r in pair):
+            a,b=pair; sa,sb=a['song'],b['song']
+            from .hopo import effective_states
+            if (a['hashes']!=b['hashes'] or a.get('audio')!=b.get('audio') or
+                sa.tracks!=sb.tracks or sa.tempos!=sb.tempos or sa.phrases!=sb.phrases or
+                a.get('synchronization')!=b.get('synchronization') or
+                any(effective_states(sa,d)!=effective_states(sb,d) for d in sa.tracks)):
+                a['errors'].append('A/B note, timing, audio or modeled HOPO parity check failed')
+        # Do not export a one-sided pair if either fresh inspection fails.
+        if any(r['errors'] or r['song'] is None for r in pair):
+            reasons='; '.join(e for r in pair for e in r['errors']) or 'No parsed chart'
+            for r in pair:r['errors'].append('A/B pair not ready: '+reasons);r['song']=None
+        result.extend(pair)
+    return result
+
+
+def export_meter_tests(rows,destination,source_root,options=None,cancel=lambda:False,progress=lambda *args:None):
+    """Write experimental pairs under the dedicated output directory."""
+    destination=Path(destination)/'Time signature tests'
+    if not safe_export_destination(source_root,destination):raise ChartError('Unsafe meter test output directory')
+    prepared=meter_test_rows(rows,options,cancel,progress)
+    if cancel():return []
+    return export_cleaned(prepared,destination,source_root,cancel,progress,keep_original_audio=(options or {}).get('keep_original_audio',True))

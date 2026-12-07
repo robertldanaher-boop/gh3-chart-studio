@@ -77,7 +77,7 @@ def export_song_folder(song, report, destination, audio_path, source_path=None, 
     return _export_song_folder(song,report,destination,audio_path,source_path,**options)
 
 
-def _export_song_folder(song, report, destination, audio_path, source_path=None, *, clean_all=False, audio_padding_frames=0, editor_all=False, overwrite=False, keep_original_audio=False):
+def _export_song_folder(song, report, destination, audio_path, source_path=None, *, clean_all=False, audio_padding_frames=0, editor_all=False, overwrite=False, keep_original_audio=False, experimental_meter=False):
     """keep_original_audio: copy an Ogg Vorbis recording byte-for-byte whenever no
     timing silence is needed, instead of re-encoding just to rewrite its title/artist
     tags (GH3 and TheGHOST do not read them). Faster, and no second lossy encode."""
@@ -106,7 +106,7 @@ def _export_song_folder(song, report, destination, audio_path, source_path=None,
             if any(t not in ticks for t,_ in markers):errors.append(f'{diff} HOPO marker has no playable note')
         if any(n.lane==4 for n in song.tracks.get('Medium',[])):errors.append('ORANGE IS PROHIBITED IN MEDIUM')
         if float(song.metadata.get('Offset','0')) or float(song.metadata.get('SongIniDelay','0')):errors.append('Nonzero audio offset/delay requires review')
-        if any(d!=4 for _,_,d in song.signatures):errors.append('Non-/4 meter requires review')
+        if not experimental_meter and any(d!=4 for _,_,d in song.signatures):errors.append('Non-/4 meter requires review')
         if not any(song.tracks.values()):errors.append('No playable notes')
         checks={'remaining_errors':errors}
     else:_,checks=prepare_medium(song)
@@ -122,7 +122,7 @@ def _export_song_folder(song, report, destination, audio_path, source_path=None,
     output.events,events_removed=lean_events(output.events)
     output.metadata,chart_keys_removed=lean_chart_metadata(output.metadata)
     output.metadata['MusicStream']='song.ogg'
-    gh3_audit=audit_gh3_chart(output)
+    gh3_audit=audit_gh3_chart(output,experimental_meter=experimental_meter)
     if gh3_audit['errors']:
         raise ChartError('GH3 Wii compatibility review: '+'; '.join(gh3_audit['errors']))
     destination.parent.mkdir(parents=True,exist_ok=True)
@@ -142,7 +142,8 @@ def _export_song_folder(song, report, destination, audio_path, source_path=None,
             if reopened.modifiers.get(diff,[])!=canonical(song.modifiers.get(diff,[])):raise ChartError('Marker read-back mismatch')
         end=max(n.tick+n.length for notes in song.tracks.values() for n in notes)
         probes={end}|{t for t,_ in song.tempos}
-        drift=max(abs(reopened.seconds(t)-song.seconds(t)) for t in probes)
+        source_seconds=song.seconds_clock(); reopened_seconds=reopened.seconds_clock()
+        drift=max(abs(reopened_seconds(t)-source_seconds(t)) for t in probes)
         if [t for t,_ in reopened.tempos]!=[t for t,_ in song.tempos] or drift>.001:raise ChartError('Tempo read-back mismatch')
         ini=configparser.ConfigParser(interpolation=None)
         ini_values,ini_keys_removed=lean_ini(dict(song.ini_metadata))

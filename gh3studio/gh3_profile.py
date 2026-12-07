@@ -82,7 +82,7 @@ def omitted_sections(warnings):
     return sorted({w[len(prefix):] for w in warnings if w.startswith(prefix)})
 
 
-def audit_gh3_chart(song):
+def audit_gh3_chart(song, *, experimental_meter=False):
     """Conservative pre-export gate derived from TheGHOST v0.47 Chart.cs.
 
     This is a *structural* validation, not a guarantee that an ISO or song will
@@ -93,7 +93,7 @@ def audit_gh3_chart(song):
     if song.anchors:
         errors.append('Unresolved tempo anchors cannot be exported for TheGHOST')
     if any(d != 4 for _,_,d in song.signatures):
-        errors.append('TheGHOST Wii .chart requires /4 meter signatures; review odd-meter compatibility first')
+        (warnings if experimental_meter else errors).append('Non-/4 signature: TheGHOST interpretation and Wii gameplay are unverified; experimental A/B export only')
     allowed=('Easy','Medium','Hard','Expert')
     for diff,notes in song.tracks.items():
         if diff not in allowed:

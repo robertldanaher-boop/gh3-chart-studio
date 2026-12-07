@@ -43,3 +43,24 @@ def test_console_handles_missing_file(app,tmp_path):
     assert 'No scan log yet' in panel.status.text()
     panel.hide()
     panel.deleteLater()
+
+
+def test_console_exports_latest_marked_scan(app,tmp_path,monkeypatch):
+    from gh3studio.scan_diagnostics import ScanDiagnostics
+    source=tmp_path/'scan.log'
+    with ScanDiagnostics(source) as first:
+        first.log('old scan')
+    with ScanDiagnostics(source) as second:
+        second.log('new scan')
+    original=source.read_bytes()
+    destination=tmp_path/'latest.log'
+    panel=ScanConsole(path=source)
+    monkeypatch.setattr(QFileDialog,'getSaveFileName',
+                        lambda *args,**kwargs:(str(destination),'Log files (*.log)'))
+    panel.session_export_button.click()
+    assert b'new scan' in destination.read_bytes()
+    assert b'old scan' not in destination.read_bytes()
+    assert second.session_id.encode() in destination.read_bytes()
+    assert source.read_bytes()==original
+    panel.hide()
+    panel.deleteLater()

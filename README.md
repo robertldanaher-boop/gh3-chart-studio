@@ -1,4 +1,6 @@
-# GH3 Chart Studio 0.19.2 (review branch) — Wii chart workshop
+# GH3 Chart Studio 0.19.6.dev1 (review branch) — Wii chart workshop
+
+**Reconciliation candidate:** Includes optimized HOPO and sustain processing, automatic legacy text decoding, experimental time-signature A/B export, and latest-scan log export. Windows CI and official ZIP validation are pending. See AGENT_HANDOFF.md before testing or development.
 
 **Streamlined workspace:** Home → Prepare my songs. Choose chart or folder from one toolbar, review, then export. Clean only is the secondary option when you want to retain existing difficulty choices. [Windows steps](docs/M13_RELEASE.md).
 

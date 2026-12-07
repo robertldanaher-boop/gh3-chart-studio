@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import threading
 import time
+import uuid
+from . import __version__
 from datetime import datetime
 
 
@@ -44,6 +46,7 @@ class ScanDiagnostics:
         self._stage='starting'
         self._last_folder=''
         self._thread=None
+        self.session_id=uuid.uuid4().hex
 
     def log(self, message):
         append_line(self.path,message)
@@ -80,7 +83,7 @@ class ScanDiagnostics:
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True,exist_ok=True)
-        self.log('SCAN_START')
+        self.log(f'SCAN_START version={__version__} session={self.session_id}')
         self._thread=threading.Thread(target=self._monitor,name='gh3-scan-diagnostics',daemon=True)
         self._thread.start()
         return self
@@ -92,4 +95,20 @@ class ScanDiagnostics:
     def __exit__(self, kind, value, tb):
         self._stop.set()
         if kind:self.log(f'SCAN_ERROR {kind.__name__}: {value!s}')
-        self.log(f'SCAN_EXIT last_progress={self._count}/{self._total} stage={self._stage}')
+        self.log(f'SCAN_EXIT last_progress={self._count}/{self._total} stage={self._stage} session={self.session_id}')
+
+
+def latest_session_bytes(path):
+    """Return the latest marked scan and subsequent events, including GUI results.
+
+    Older logs without session markers are retained in full. A snapshot may
+    contain a partial final event if a worker is writing concurrently.
+    """
+    data=Path(path).read_bytes()
+    offset=0
+    latest=None
+    for line in data.splitlines(keepends=True):
+        if b' SCAN_START version=' in line and b' session=' in line:
+            latest=offset
+        offset+=len(line)
+    return data if latest is None else data[latest:]
