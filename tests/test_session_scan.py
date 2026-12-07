@@ -7,6 +7,7 @@
 - Cancelling keeps finished songs and says the scan was cancelled.
 """
 import os
+from pathlib import Path
 from PySide6.QtWidgets import QApplication
 from PySide6.QtTest import QTest
 from gh3studio import cleaner, cleaner_gui

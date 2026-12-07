@@ -648,6 +648,12 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                     except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,RuntimeError) as exc:
                         last_suspect=index
                         failure=exc;break
+                    except Exception as exc:
+                        # A single chart parser error is not a broken process
+                        # pool. Keep every other song moving and flag this one.
+                        problem(index,f'Inspection worker raised {type(exc).__name__}: {exc}')
+                        last_completion=time.monotonic()
+                        continue
                     if mode_name=='processes':
                         row,entries=value
                         if fingerprint_cache is not None:fingerprint_cache.update(entries)

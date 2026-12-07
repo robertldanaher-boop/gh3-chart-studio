@@ -313,3 +313,30 @@ def test_large_pack_recovers_after_one_stalled_worker(tmp_path,monkeypatch):
     assert sum(bool(row['errors']) for row in rows)==1
     assert len(pools)==2
     assert [row['path'] for row in rows]==[str(g[1][0]) for g in groups]
+
+
+def test_one_chart_exception_does_not_stop_large_collection(tmp_path,monkeypatch):
+    groups=[(tmp_path/f'song{i}',[tmp_path/f'song{i}'/'notes.chart']) for i in range(20)]
+    class Future:
+        def __init__(self,index):self.index=index
+        def result(self):
+            if self.index==5:raise ValueError('invalid song data')
+            return ({'path':str(groups[self.index][1][0]),'errors':[],
+                     'warnings':[],'changes':[],'metadata':{},'hashes':{},
+                     'audio':'','song':None,'timing':{}}, {})
+        def cancel(self):pass
+    class Pool:
+        _processes={}
+        def __init__(self,**kwargs):pass
+        def submit(self,fn,item,*args):return Future(next(i for i,g in enumerate(groups) if g==item))
+        def shutdown(self,**kwargs):pass
+    monkeypatch.setattr(concurrent.futures,'ProcessPoolExecutor',Pool)
+    monkeypatch.setattr(concurrent.futures,'wait',
+                        lambda pending,**kwargs:({next(iter(pending))},set()))
+    metrics={}
+    rows=inspect_groups(groups,processes=True,workers=2,scan_metrics=metrics)
+    assert len(rows)==20
+    assert metrics['scan_problems']==1
+    assert rows[5]['scan_status']=='failed'
+    assert 'invalid song data' in rows[5]['errors'][0]
+    assert metrics['parallel']=='processes'
