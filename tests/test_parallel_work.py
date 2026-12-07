@@ -173,8 +173,13 @@ def test_process_fallback_preserves_completed_rows(tmp_path,monkeypatch):
             index=next(i for i,g in enumerate(groups) if g==item)
             return FakeFuture(index)
         def shutdown(self,**kwargs):pass
+    # Only simulate a stuck PROCESS pool. Threaded recovery must use
+    # concurrent.futures.wait as it does in production.
+    actual_wait=concurrent.futures.wait
     step=[0]
     def fake_wait(futures,timeout,return_when):
+        if not all(isinstance(f,FakeFuture) for f in futures):
+            return actual_wait(futures,timeout=timeout,return_when=return_when)
         step[0]+=1
         if step[0]==1:
             return {next(f for f in futures if f.index==2)},set()

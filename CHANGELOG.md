@@ -1,3 +1,10 @@
+# 0.18.37 — Fix Windows recovery test and update CI action runtimes
+
+- Fix the process-fallback regression test: simulate a stuck ProcessPoolExecutor without intercepting waits for real ThreadPoolExecutor futures, which previously prevented simulated recovery from finishing and made the test fail.
+- Update Windows workflow to actions/checkout@v5 and actions/setup-python@v6 (Node.js 24) to address GitHub Actions Node.js 20 deprecation warning.
+- No changes to on-disk song conversion or large-pack cancellation logic from 0.18.36.
+- Windows CI needs to pass before the portable v0.18.37 ZIP can be considered verified.
+
 # 0.18.36 — Responsive cancellation and bounded multi-core scans
 
 - Process inspection now submits only 2×worker-count song tasks at once rather than queuing all 1,561. This reduces pending memory and stops new submissions immediately on cancellation.
