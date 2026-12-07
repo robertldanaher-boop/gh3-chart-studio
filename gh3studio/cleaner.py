@@ -109,13 +109,17 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
     row={'path':str(path),'errors':[],'warnings':[],'changes':[],'metadata':{k:v for k,v in (metadata or {}).items() if k in FIELDS},'audio':str(audio) if audio else '','song':None,'hashes':{}}
     # Per-song timing (seconds) for the scan report: chart reading, audio checks,
     # source hashing, and everything else (cleanup/conversion planning).
+    from .scan_stage_trace import scan_stage
     timing={'parse':0.0,'audio':0.0,'hash':0.0};started=time.perf_counter()
     def hashed(source):
         mark=time.perf_counter()
-        try:return fingerprint(source,fingerprint_cache)
+        try:
+            with scan_stage('hash-file',source):
+                return fingerprint(source,fingerprint_cache)
         finally:timing['hash']+=time.perf_counter()-mark
     try:
-        song=load(path,learning_only=True,cleanup=True,strip_guitar_sysex=strip_guitar_sysex)
+        with scan_stage('parse-chart',path):
+            song=load(path,learning_only=True,cleanup=True,strip_guitar_sysex=strip_guitar_sysex)
         timing['parse']=time.perf_counter()-started
         for warning in song.warnings:
             if warning.startswith('Reviewed SysEx cleanup:'):
@@ -126,7 +130,8 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             # Separate instrument tracks (song + guitar + rhythm ...) are mixed;
             # song.ogg alone would be the backing track without the guitar.
             from .stems import find_song_audio
-            plan=find_song_audio(path,song.metadata)
+            with scan_stage('discover-audio',path.parent):
+                plan=find_song_audio(path,song.metadata)
             row['warnings']+=plan['notes']
             if plan['kind']!='none':chosen=plan['paths'][0]
             if plan['kind']=='stems':
@@ -143,7 +148,8 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             row['audio']=str(chosen);audio_started=time.perf_counter();hash_before=timing['hash']
             for track in (stems or [chosen]):
                 try:
-                    with sf.SoundFile(track) as stream:
+                    with scan_stage('read-audio-header',track):
+                      with sf.SoundFile(track) as stream:
                         if stream.channels not in (1,2) or stream.frames<=0:
                             raise ChartError('Audio must be nonempty mono/stereo')
                         if Path(track)==Path(chosen):
@@ -174,7 +180,8 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
         missing=[f for f in ('Album','Year','Genre','Charter') if not song.metadata.get(f,'').strip()]
         if missing:row['warnings'].append('Optional metadata missing: '+', '.join(missing))
         if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
-        meter_changes,unresolved=rewrite_meters_as_quarters(song,neutralize_odd_meters=neutralize_odd_meters)
+        with scan_stage('normalize-meter',path):
+            meter_changes,unresolved=rewrite_meters_as_quarters(song,neutralize_odd_meters=neutralize_odd_meters)
         row['changes']+=meter_changes
         if any(c['action']=='neutralize unsupported meter to 4/4' for c in meter_changes):
             row['warnings'].append('Reviewed odd-meter compatibility: note/phrase ticks and tempo are preserved, but bar grouping and meter-dependent gameplay may differ. Verify timing, HOPOs and phrases in TheGHOST and Dolphin.')
@@ -184,11 +191,13 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
         offset,delay=timing_values(song)
         for p in (path,path.parent/'song.ini'):
             if p.exists():row['hashes'][str(p)]=hashed(p)
-        row['sync_source']=copy.deepcopy(song)
+        with scan_stage('prepare-sync-source',path):
+            row['sync_source']=copy.deepcopy(song)
         row['sync_values']={'offset_seconds':offset,'delay_ms':delay}
         review_current=bool(sync_review is not None and sync_review.get('source_hashes')==row['hashes'] and
                             sync_review.get('chart_path')==str(path) and sync_review.get('audio_path')==row['audio'])
-        row['anchor_checks']=inspect_anchors(song)
+        with scan_stage('inspect-anchors',path):
+            row['anchor_checks']=inspect_anchors(song)
         conflicts=[a for a in row['anchor_checks'] if a['needs_review']]
         if conflicts and not (review_current and sync_review.get('accept_anchor_map')):
             row['errors'].append('Tempo anchor timestamps differ from the BPM map. Review synchronization to keep the existing BPM map, or correct the tempo map externally.')
@@ -199,14 +208,16 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                 row['errors'].append('Synchronization review expired: chart/audio/song.ini changed. Review synchronization again.')
             elif row.get('audio_format'):
                 rate=row['audio_samplerate']
-                song,plan=normalize(song,float(sync_review['shift_ms']),rate)
+                with scan_stage('sync-normalize',path):
+                    song,plan=normalize(song,float(sync_review['shift_ms']),rate)
                 row['sync_review']=copy.deepcopy(sync_review);row['synchronization']=plan
                 row['changes'].append(plan)
         # User-selected default: song.ini delay is authoritative. Chart Offset is
         # never added. Missing delay means zero. An explicit manual review wins.
         if sync_review is None and (offset or delay) and row.get('audio_format'):
             rate=row['audio_samplerate']
-            song,plan=normalize(song,delay,rate)
+            with scan_stage('sync-normalize',path):
+                song,plan=normalize(song,delay,rate)
             plan.update(action='automatically normalize using song.ini delay',
                         policy='song.ini delay only; chart Offset ignored; missing delay = 0',
                         automatic=True)
@@ -222,9 +233,11 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             if source not in ('Expert','Hard') or not song.tracks.get(source):
                 raise ChartError('No '+medium_source+' source track available')
             from .difficulty_set import complete_conversion
-            converted,conversion=complete_conversion(song,source,strict=False,randomize_orange_sustains=preserve_sustains,sustain_seed=0)
+            with scan_stage('convert-difficulties',path):
+                converted,conversion=complete_conversion(song,source,strict=False,randomize_orange_sustains=preserve_sustains,sustain_seed=0)
             # Already fully cleaned; keep the forced-note flips complete_conversion wrote.
-            clean,review=prepare_medium(converted,strip_markers=False,trim_sustains=True)
+            with scan_stage('clean-medium',path):
+                clean,review=prepare_medium(converted,strip_markers=False,trim_sustains=True)
             row['conversion']=conversion
             row['changes']+=conversion['all_difficulty_cleanup']['changes']
             if conversion.get('hopo_intent'):row['changes'].append({'action':'keep forced HOPO/strum notes as TheGHOST flips','difficulties':conversion['hopo_intent']})
@@ -235,11 +248,14 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
         else:
             # Medium must never export Orange; preserve its sustains using seeded four-fret placement.
             if any(n.lane==4 for n in song.tracks.get('Medium',[])):
-                song,transfer=remove_orange_to_medium(song,'Medium',strict=False,randomize_orange_sustains=True,sustain_seed=0)
+                with scan_stage('remove-orange',path):
+                    song,transfer=remove_orange_to_medium(song,'Medium',strict=False,randomize_orange_sustains=True,sustain_seed=0)
                 row['changes'].append({'action':'remove Medium Orange; transfer sustained Orange to four frets','removed':transfer['removed_orange_gems'],'transfers':transfer['sustain_transfers']})
-            clean,review=prepare_cleanup(song,strip_markers=True,trim_sustains=True)
+            with scan_stage('clean-all-difficulties',path):
+                clean,review=prepare_cleanup(song,strip_markers=True,trim_sustains=True)
             from .hopo import restore_hopo_intent
-            intent=restore_hopo_intent(clean,song,{d:d for d in clean.tracks})
+            with scan_stage('restore-hopo',path):
+                intent=restore_hopo_intent(clean,song,{d:d for d in clean.tracks})
             row['changes']+=review['changes']
             if intent:row['changes'].append({'action':'keep forced HOPO/strum notes as TheGHOST flips','difficulties':intent})
             row['errors']+=review['remaining_errors']
@@ -251,7 +267,8 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
         # GH3 audit as the final gate before any output is written.
         excessive={d:len(ns) for d,ns in clean.tracks.items() if len(ns)>3500}
         if excessive and reduce_dense:
-            repairs=reduce_dense_difficulties(clean,max_gems=3400)
+            with scan_stage('reduce-dense',path):
+                repairs=reduce_dense_difficulties(clean,max_gems=3400)
             row['changes']+=repairs
             row['warnings'].append('Reviewed Wii note-density reduction changes playable note patterns and HOPO behavior; compare the test export with the original in TheGHOST and Dolphin.')
         elif excessive:
@@ -430,7 +447,17 @@ def _inspect_group_in_process(item,options,cache_entries,diagnostic_path=None):
         worker_event(diagnostic_path,'START',item[0])
     try:
         cache=dict(cache_entries)
-        row=_inspect_group(item,options,cache)
+        if diagnostic_path:
+            from .scan_stage_trace import SongTrace
+            with SongTrace(diagnostic_path,item[0]):
+                row=_inspect_group(item,options,cache)
+                from .scan_diagnostics import append_line
+                append_line(diagnostic_path,
+                    f'WORKER_RESULT_PREPARED folder={str(item[0])!r} '
+                    f'errors={len(row.get("errors",[]))} '
+                    f'notes={sum(len(v) for v in row["song"].tracks.values()) if row.get("song") is not None else 0}')
+        else:
+            row=_inspect_group(item,options,cache)
         return row,{key:value for key,value in cache.items() if cache_entries.get(key)!=value}
     finally:
         if diagnostic_path:
@@ -619,6 +646,8 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                         future=pool.submit(one)
                     pending[future]=index
                     submitted_at[future]=time.monotonic()
+                    if diagnostics and mode_name=='processes':
+                        diagnostics.log(f'SONG_QUEUED folder={str(groups[index][0])!r} index={index}')
                 if not pending:break
                 # A single wedged song must be caught even when the other
                 # workers keep reporting progress.
@@ -643,7 +672,7 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                     continue
                 for future in done:
                     index=pending.pop(future)
-                    submitted_at.pop(future,None)
+                    queued_at=submitted_at.pop(future,None)
                     try:value=future.result()
                     except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,RuntimeError) as exc:
                         last_suspect=index
@@ -655,6 +684,9 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                         last_completion=time.monotonic()
                         continue
                     if mode_name=='processes':
+                        if diagnostics:
+                            diagnostics.log(f'WORKER_RESULT_RECEIVED folder={str(groups[index][0])!r} '
+                                            f'queue_elapsed_seconds={time.monotonic()-(queued_at or time.monotonic()):.3f}')
                         row,entries=value
                         if fingerprint_cache is not None:fingerprint_cache.update(entries)
                         completed_in_process+=1

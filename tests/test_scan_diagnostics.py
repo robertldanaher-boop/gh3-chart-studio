@@ -23,3 +23,38 @@ def test_worker_log_includes_pid_and_folder(tmp_path):
     text=path.read_text(encoding='utf-8')
     assert 'WORKER_START' in text and 'WORKER_END' in text
     assert 'pid=' in text and 'Artist - Song' in text
+
+
+def test_song_stage_trace_captures_stages_memory_and_stack(tmp_path):
+    from gh3studio.scan_stage_trace import SongTrace, scan_stage
+    file=tmp_path/'notes.chart';file.write_text('fake chart')
+    log=tmp_path/'stages.log'
+    with SongTrace(log,tmp_path/'Artist - Album',warn_seconds=(0,),poll_seconds=0.01) as trace:
+        with scan_stage('parse-chart',file):
+            import time
+            time.sleep(.06)
+        with scan_stage('hash-file',file):
+            pass
+    text=log.read_text(encoding='utf-8')
+    assert 'STAGE_START' in text and 'STAGE_END' in text
+    assert 'parse-chart' in text and 'hash-file' in text
+    assert 'size_bytes=10' in text
+    assert 'STAGE_SLOW' in text and 'WORKER_STACK' in text
+    assert 'SONG_TRACE_END' in text
+
+
+def test_scan_stage_without_active_trace_has_no_side_effects():
+    from gh3studio.scan_stage_trace import scan_stage
+    with scan_stage('parse-chart'):
+        assert 1+1==2
+
+
+def test_stage_exception_is_logged(tmp_path):
+    import pytest
+    from gh3studio.scan_stage_trace import SongTrace, scan_stage
+    log=tmp_path/'error.log'
+    with SongTrace(log,tmp_path/'Song',warn_seconds=(),poll_seconds=0.01):
+        with pytest.raises(ValueError):
+            with scan_stage('inspect-audio'):
+                raise ValueError('bad header')
+    assert 'STAGE_ERROR' in log.read_text(encoding='utf-8')

@@ -1,3 +1,12 @@
+# v0.19.1 — Stage-level stall diagnostics
+
+- Instrumented each individual process-worker song inspection. The persistent scan log now records worker-side STAGE_START/STAGE_END for chart parsing, audio discovery/header reading, source hashing, meter/synchronization, difficulty conversion/cleanup, HOPO handling and dense-note reduction.
+- Stage entries include source file path and size (bytes), elapsed durations, worker PID and current process memory (Windows working set; other platforms best effort).
+- An independent per-worker watchdog emits STAGE_SLOW warnings and full Python thread stack snapshots at 30s and 60s during a stage, then continuing heartbeats on prolonged stalls; traces remain available even if the parent terminates a blocked worker.
+- Logs WORKER_RESULT_PREPARED before multiprocessing result transmission and WORKER_RESULT_RECEIVED in the parent, for separating heavy work from inter-process result delivery. SONG_QUEUED records pre-worker submission time. They are not yet exact queue-start timestamps.
+- Added tests for stage activity, stack snapshot, error and no-op outside worker tracing.
+- This diagnostic release does not assume full-album charts are corrupt, does not increase the timeout and does not alter exported charts or the existing retry limits. Continue using View Scan Log after one targeted test of the suspect song folders.
+
 # 0.19.0 — Resumable, fault-isolated large collection inspection (first milestone)
 
 - **Resume / Retry Failed Songs** control in the guided collection review: one click reuses the previous recursive folder discovery and resumes using disk checkpoints of successfully inspected, unchanged songs.
