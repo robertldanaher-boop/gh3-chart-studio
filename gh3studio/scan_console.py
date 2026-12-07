@@ -85,7 +85,8 @@ class ScanConsole(QDialog):
         if details:return True
         return any(token in line for token in (
             'SCAN_START','STAGE folder-discovery','STAGE song-inspection',
-            'PROGRESS ','CHECKPOINT_RESTORED','SCAN_RETURN','SCAN_FINISHED',
+            'WORKER_START','THREAD_START','PROGRESS ',
+            'CHECKPOINT_RESTORED','SCAN_RETURN','SCAN_FINISHED',
             'SONG_TIMEOUT','SCAN_WORKER_TIMEOUT','STAGE_SLOW',
             'STAGE_ERROR','POOL_RESTART','POOL_FALLBACK',
             'SONG_SKIPPED','SCAN_RECOVERY_LIMIT_REACHED',
