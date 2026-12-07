@@ -113,7 +113,9 @@ jobs:
           if ($actual -ne $numeric) {
             throw "Installer numeric version $actual does not match $numeric"
           }
-          if ($info.ProductVersion -cne $version) {
+          # Inno Setup pads the textual version resource with ASCII spaces.
+          $productVersion = $info.ProductVersion.TrimEnd([char]32)
+          if ($productVersion -cne $version) {
             throw "Installer product version '$($info.ProductVersion)' does not match '$version'"
           }
           Write-Host "Installer version verified: $version (numeric $actual)"

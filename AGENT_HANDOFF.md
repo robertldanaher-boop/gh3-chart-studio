@@ -1,7 +1,12 @@
-Active agent: none (ChatGPT packaging correction submitted for CI); last fully successful Windows CI: v0.19.1 (run 47865448522); dev1 application tests passed (run 47918633364), installer failed.
-Updated December 7, 2026 · v0.19.6.dev2 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (ChatGPT packaging correction submitted for CI); last fully successful Windows CI: v0.19.1 (run 47865448522); dev2 application tests and compilation passed (run 47920784597), textual metadata padding check failed.
+Updated December 7, 2026 · v0.19.6.dev3 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.6.dev3 — Normalize installer version resource padding
+
+- Windows run 47920784597 for dev2 passed 512 full-suite tests, 30 venv tests, source ZIP packaging/upload and Inno Setup compilation. Numeric EXE version verification passed. The sole failure was textual ProductVersion containing trailing ASCII spaces added by the compiled resource.
+- Normalize only trailing ASCII spaces before exact case-sensitive version comparison; retain numeric assertion and reject any actual version mismatch. No application behavior or installer compilation changes. Full dev3 CI and official artifact verification pending. Keep PR #2 draft; no merge or release without approval.
 
 # v0.19.6.dev2 — Windows installer development-version compatibility
 

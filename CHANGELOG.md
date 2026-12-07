@@ -1,3 +1,8 @@
+# v0.19.6.dev3 — Normalize installer version resource padding
+
+- Windows run 47920784597 for dev2 passed 512 full-suite tests, 30 venv tests, source ZIP packaging/upload and Inno Setup compilation. Numeric EXE version verification passed. The sole failure was textual ProductVersion containing trailing ASCII spaces added by the compiled resource.
+- Normalize only trailing ASCII spaces before exact case-sensitive version comparison; retain numeric assertion and reject any actual version mismatch. No application behavior or installer compilation changes. Full dev3 CI and official artifact verification pending. Keep PR #2 draft; no merge or release without approval.
+
 # v0.19.6.dev2 — Windows installer development-version compatibility
 
 - Packaging-only correction. v0.19.6.dev1 (commit dbb7668, Windows run 47918633364) passed all 512 full-suite tests and all 30 additional venv multi-core tests, and generated the Python ZIP. The overall run failed solely at Inno Setup compilation because VersionInfoVersion received the PEP 440 development suffix.
