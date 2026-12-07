@@ -352,9 +352,14 @@ class CleanerPanel(QWidget):
         sources=len(getattr(self,'roots',[]) or [1])
         if self.scan_metrics.get('cancelled'):
             total=self.scan_metrics.get('folders',0)
-            self.status.setText(f'Scan cancelled: {len(rows)} of {total} song folders checked; those are listed. '
-                                'Choose the folder again to scan everything.' if total else
-                                'Scan cancelled before any songs were checked. Choose the folder again to scan.')
+            reason=self.scan_metrics.get('incomplete_reason') or self.scan_metrics.get('process_fallback')
+            if reason:
+                self.owner.log_line('SCAN INTERRUPTED: '+str(reason)+' — use View Scan Log for details.')
+            self.status.setText(
+                (f'Scan cancelled or incomplete: {len(rows)} of {total} song folders checked; those are listed. '
+                 + ('Reason: '+str(reason)+'. ' if reason else '')
+                 + 'View Scan Log for details. Choose the folder again to scan everything.')
+                if total else 'Scan cancelled before any songs were checked. View Scan Log for details.')
             return
         if not rows:
             self.status.setText('No .chart or .mid files found under '+('these folders' if sources>1 else 'this folder')+', including subfolders. '

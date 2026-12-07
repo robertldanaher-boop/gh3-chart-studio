@@ -1,3 +1,11 @@
+# 0.18.38 — Accessible live scan log and visible hang warning
+
+- Always-visible **View Scan Log** footer button opens the persistent %LOCALAPPDATA%/GH3ChartStudio/scan_diagnostics.log, including while a scan or cancellation is running. If no log has been created, the UI explains its expected location.
+- During collection scans, a 45-second lack of progress shows an explicit warning and View Scan Log prompt in the operation status instead of silently leaving the last progress message on screen; the warning clears on progress.
+- Errors, cancellations, and partial scan results point users to View Scan Log. When process-pool failure causes incomplete output, the visible status includes the reason and preserves completed rows.
+- Added GUI regression test for log access while busy, timeout warning, and access after cancellation.
+- This is visibility and diagnostics, not a guarantee the underlying stall is resolved. Real 1,561-song scan and Windows CI must be checked.
+
 # 0.18.37 — Fix Windows recovery test and update CI action runtimes
 
 - Fix the process-fallback regression test: simulate a stuck ProcessPoolExecutor without intercepting waits for real ThreadPoolExecutor futures, which previously prevented simulated recovery from finishing and made the test fail.

@@ -3,11 +3,11 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from PySide6.QtCore import Qt, QThread, Signal, Slot, QTimer
-from PySide6.QtGui import QColor, QPen, QBrush
+from PySide6.QtCore import Qt, QThread, Signal, Slot, QTimer, QUrl
+from PySide6.QtGui import QColor, QPen, QBrush, QDesktopServices
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QComboBox, QSpinBox, QSlider, QTextEdit, QFileDialog,
-    QGraphicsView, QGraphicsScene, QSplitter, QGroupBox, QFormLayout, QProgressBar, QTabWidget, QScrollArea, QMenu)
+    QGraphicsView, QGraphicsScene, QSplitter, QGroupBox, QFormLayout, QProgressBar, QTabWidget, QScrollArea, QMenu, QMessageBox)
 from .converter import Settings, convert
 from .service import load, export_bundle
 from .library_gui import LibraryPanel
@@ -143,8 +143,13 @@ class Window(QMainWindow):
         footer=QHBoxLayout();footer.addWidget(self.progress,1)
         self.footer_cancel=QPushButton('Cancel');self.footer_cancel.setToolTip('Stop the current operation. Finished songs are kept; nothing already exported is removed.')
         self.footer_cancel.clicked.connect(self.cancel);self.footer_cancel.hide();footer.addWidget(self.footer_cancel)
+        self.view_scan_log=QPushButton('View Scan Log')
+        self.view_scan_log.setToolTip('Open the live diagnostic log, including worker starts, timeouts, and cancellations. Available while scanning or after an error.')
+        self.view_scan_log.clicked.connect(self.open_scan_log)
+        footer.addWidget(self.view_scan_log)
         shell_layout.addLayout(footer)
         self.operation_started=None;self.operation_name='';self.operation_count=None
+        self.last_progress_at=None;self.scan_stall_notified=False;self.scan_log_available=False
         self.clock=QTimer(self);self.clock.setInterval(1000);self.clock.timeout.connect(self.refresh_operation_clock);self.clock.start()
         for button in (self.convert_button,self.export_button,self.audio.draft_button,self.audio.export_button,self.playback.orange_button):primary(button)
         self.update_buttons()
@@ -183,9 +188,20 @@ class Window(QMainWindow):
     def refresh_operation_clock(self):
         if not self.busy() or self.operation_started is None:return
         import time
-        seconds=int(time.monotonic()-self.operation_started);count=''
+        now=time.monotonic()
+        seconds=int(now-self.operation_started);count=''
         if self.operation_count:
             done,total=self.operation_count;count=f' · {done}/{total} completed'
+        # A live stall warning remains visible even when the scan coordinator
+        # is blocked; the footer button works during and after the operation.
+        is_collection_scan=('Scanning ' in self.operation_name or 'Checking songs ' in self.operation_name)
+        idle=now-(self.last_progress_at or now)
+        if is_collection_scan and self.operation_count and idle>=45:
+            if not self.scan_stall_notified:
+                self.scan_stall_notified=True
+                self.log_line(f'WARNING: no scan progress for {int(idle)} seconds. Select View Scan Log.')
+            self.operation_label.setText(f'Scan appears stalled ({int(idle)}s without progress){count} — View Scan Log')
+            return
         self.operation_label.setText(f'{self.operation_name} · {seconds//60:02d}:{seconds%60:02d} elapsed{count}')
     def start_guided(self,goal,path=None):
         if self.busy():return False
@@ -261,6 +277,8 @@ class Window(QMainWindow):
     def run_job(self,label,fn,on_success,cancellable=False):
         import time
         self.operation_started=time.monotonic();self.operation_name=label;self.operation_count=None
+        self.last_progress_at=self.operation_started
+        self.scan_stall_notified=False
         self.operation_label.setText(label)
         if hasattr(self,'adapt'):self.adapt.next_step.setText(label)
         self.cancellable=cancellable; self.log_line(label); self.progress.setRange(0,0)
@@ -273,7 +291,11 @@ class Window(QMainWindow):
         self.update_buttons(); self.worker.start()
     @Slot(int,int,str)
     def job_progress(self,done,total,name):
-        self.operation_count=(done,total);self.refresh_operation_clock()
+        import time
+        self.operation_count=(done,total)
+        self.last_progress_at=time.monotonic()
+        self.scan_stall_notified=False
+        self.refresh_operation_clock()
         if hasattr(self,'cleaner') and self.goal=='clean':self.cleaner.status.setText(f'{done}/{total} — {name}')
         elif hasattr(self,'adapt') and self.goal=='orange' and self.adapt.mode.currentIndex()==1:self.adapt.bulk.status.setText(f'{done}/{total} — {name}')
         self.progress.setRange(0,total); self.progress.setValue(done)
@@ -288,6 +310,9 @@ class Window(QMainWindow):
     @Slot(str)
     def job_failed(self,error):
         self.log_line('ERROR — '+error)
+        if getattr(self,'operation_name','').startswith(('Scanning ','Checking songs ')):
+            self.log_line('Collection scan failure: choose View Scan Log in the footer for the recorded worker activity.')
+            self.scan_stall_notified=True
         if hasattr(self,'adapt') and self.adapt.mode.currentIndex()==1:self.adapt.bulk.status.setText('Operation failed: '+error)
         self.operation_label.setText('Could not complete: '+error)
         if hasattr(self,'adapt'):self.adapt.next_step.setText('Needs attention: '+error)
@@ -440,6 +465,8 @@ class Window(QMainWindow):
     def cancel(self):
         if self.worker and self.cancellable:
             self.worker.requestInterruption(); self.log_line('Cancellation requested…')
+            if getattr(self,'operation_name','').startswith(('Scanning ','Checking songs ')):
+                self.log_line('View Scan Log remains available during cancellation.')
             self.operation_label.setText('Cancelling… finishing the song in progress')
             if hasattr(self,'footer_cancel'):self.footer_cancel.setEnabled(False);self.footer_cancel.setText('Cancelling…')
     def save_config(self):
@@ -468,6 +495,17 @@ class Window(QMainWindow):
                 self.source.setCurrentText(settings.source); self.max_chord.setValue(settings.max_chord)
                 for name,attr in [('Density','density'),('Chords','chords'),('Movement','movement')]: self.sliders[name].setValue(getattr(settings,attr))
             except Exception as e: self.job_failed(str(e))
+    def open_scan_log(self):
+        """Open the durable scan log, including while a worker is blocked."""
+        from .scan_diagnostics import log_path
+        path=Path(log_path())
+        if path.is_file():
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+                QMessageBox.warning(self,'Scan log',f'Could not open the log automatically.\\n\\n{path}')
+        else:
+            QMessageBox.information(self,'Scan log not created yet',
+                f'No collection diagnostic log exists yet. Start a collection scan first.\\n\\nExpected location:\\n{path}')
+
     def save_diagnostics(self):
         path,_=QFileDialog.getSaveFileName(self,'Save diagnostic log','gh3-studio.log','Log (*.log)')
         if path:

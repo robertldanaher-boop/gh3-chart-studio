@@ -155,3 +155,32 @@ def test_close_during_cancellable_scan_requests_stop_and_closes(app):
     app.processEvents()
     # The window is deleted after the worker finishes, rather than destroying
     # a still-running QThread.
+
+
+def test_scan_log_button_visible_and_usable_during_work(app,tmp_path,monkeypatch):
+    from gh3studio.gui import Window
+    from gh3studio import scan_diagnostics
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+    from unittest.mock import patch
+    import time
+    logfile=tmp_path/'scan_diagnostics.log'
+    logfile.write_text('STALL_WARNING\\n',encoding='utf-8')
+    monkeypatch.setattr(scan_diagnostics,'log_path',lambda:logfile)
+    window=Window();window.show();app.processEvents()
+    assert window.view_scan_log.isVisible()
+    with patch.object(QDesktopServices,'openUrl',return_value=True) as opened:
+        window.view_scan_log.click()
+        assert opened.call_count==1
+        assert opened.call_args.args[0].toLocalFile()==str(logfile)
+    window.run_job('Scanning 1 source folders and preparing review…',
+        lambda cancel: time.sleep(.06),lambda _:None,True)
+    app.processEvents()
+    assert window.view_scan_log.isEnabled()
+    window.last_progress_at=time.monotonic()-46
+    window.operation_count=(693,1561)
+    window.refresh_operation_clock()
+    assert 'View Scan Log' in window.operation_label.text()
+    window.cancel();wait(window)
+    assert window.view_scan_log.isEnabled()
+    window.close();app.processEvents()

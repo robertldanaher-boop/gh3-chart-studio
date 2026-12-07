@@ -1,5 +1,5 @@
 # GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
-Updated December 4, 2026 · v0.18.37 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+Updated December 4, 2026 · v0.18.38 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
 
 ## Quick start
 - Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
@@ -46,6 +46,9 @@ After v0.18.35 diagnostics, user requested cancellation behavior fix. The proces
 
 ## v0.18.37 — CI fix and Node 24 action upgrades (December 7, 2026)
 Windows CI of v0.18.36 failed 1 test (474 passed): `tests/test_parallel_work.py::test_process_fallback_preserves_completed_rows` monkeypatched `concurrent.futures.wait` indiscriminately, so the real thread-recovery future completions were never reported. The test now delegates non-FakeFuture waits to the genuine `concurrent.futures.wait`. Workflow checkout@v5 and setup-python@v6 eliminate Node 20 deprecation warning. No production scan changes. Recheck CI, then artifact.
+
+## v0.18.38 — View Scan Log and UI hang awareness (December 7, 2026)
+Following repeated 693/1561 stalls with no visible diagnostic option, the main footer now includes a permanently visible **View Scan Log** button, active even during long scans/cancellation. It opens `%LOCALAPPDATA%\\GH3ChartStudio\\scan_diagnostics.log` using QDesktopServices, or explains the location when absent. The existing 1s clock checks collection scans for 45s without progress and shows a persistent visible warning. Partial scan statuses surface their `incomplete_reason` and direct users to the log. New Qt regression test covers log button availability, simulated idle timeout warning and cancellation. Check Windows CI and real-world pack scan; no root-cause fix assumed.
 
 ## Remaining work and quality gates
 - v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 passed Windows CI run 47430187536 (446 tests). v0.18.27 passed Windows CI run 47436075688 (453 tests). v0.18.28 passed Windows CI run 47438486072 (460 tests) after test fixes (test_cleaner_bulk_selection_and_visible_start now uses distinct songs, since identical fixtures are duplicates). v0.18.29 passed run 47439293090. Link only a `GH3ChartStudio-Python-0.18.30` artifact from a successful run of the branch head. Check the **new** Windows CI status before claiming success.
