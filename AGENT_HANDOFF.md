@@ -1,7 +1,15 @@
-Active agent: none (ChatGPT reconciliation submitted for CI); last successful Windows CI: v0.19.1 (run 47865448522).
-Updated December 7, 2026 · v0.19.6.dev1 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (ChatGPT packaging correction submitted for CI); last fully successful Windows CI: v0.19.1 (run 47865448522); dev1 application tests passed (run 47918633364), installer failed.
+Updated December 7, 2026 · v0.19.6.dev2 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.6.dev2 — Windows installer development-version compatibility
+
+- Packaging-only correction. v0.19.6.dev1 (commit dbb7668, Windows run 47918633364) passed all 512 full-suite tests and all 30 additional venv multi-core tests, and generated the Python ZIP. The overall run failed solely at Inno Setup compilation because VersionInfoVersion received the PEP 440 development suffix.
+- Keep the exact application version in AppVersion, AppVerName, textual product/file version and the artifact filename. Strip only the .dev suffix for numeric Windows file-version metadata (e.g. 0.19.6.dev2 -> 0.19.6.0). Stable versions keep their original numeric components. Both local builds and CI use the same Inno script; no new dependencies or installer identity changes.
+- Add a mandatory Windows CI regression check reading the actual compiled EXE's numeric file version and textual product version before uploading the installer. Do not skip compilation, relax the test suite, or bypass the CI gate.
+- No chart processing, playback, encoding, scanning or export behavior changes. Full dev2 CI and independent official Python ZIP verification pending. The dev1 artifact is not independently verified and its overall CI failed; do not treat it as an approved install package.
+- Keep draft PR #2 unmerged. Full 1,561-song scan and TheGHOST/Dolphin A/B testing remain pending; no merge or release without explicit user approval. Installer remains unsigned.
 
 # v0.19.6.dev1 — Reconcile local development into draft PR #2
 

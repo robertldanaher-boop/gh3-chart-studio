@@ -1,3 +1,11 @@
+# v0.19.6.dev2 — Windows installer development-version compatibility
+
+- Packaging-only correction. v0.19.6.dev1 (commit dbb7668, Windows run 47918633364) passed all 512 full-suite tests and all 30 additional venv multi-core tests, and generated the Python ZIP. The overall run failed solely at Inno Setup compilation because VersionInfoVersion received the PEP 440 development suffix.
+- Keep the exact application version in AppVersion, AppVerName, textual product/file version and the artifact filename. Strip only the .dev suffix for numeric Windows file-version metadata (e.g. 0.19.6.dev2 -> 0.19.6.0). Stable versions keep their original numeric components. Both local builds and CI use the same Inno script; no new dependencies or installer identity changes.
+- Add a mandatory Windows CI regression check reading the actual compiled EXE's numeric file version and textual product version before uploading the installer. Do not skip compilation, relax the test suite, or bypass the CI gate.
+- No chart processing, playback, encoding, scanning or export behavior changes. Full dev2 CI and independent official Python ZIP verification pending. The dev1 artifact is not independently verified and its overall CI failed; do not treat it as an approved install package.
+- Keep draft PR #2 unmerged. Full 1,561-song scan and TheGHOST/Dolphin A/B testing remain pending; no merge or release without explicit user approval. Installer remains unsigned.
+
 # v0.19.6.dev1 — Reconcile local development into draft PR #2
 
 - Incorporates v0.19.3 through v0.19.6.dev0 on top of the existing review branch. All 32 transferred code/test files were checked against local Git blob hashes. Existing v0.19.2 console regression tests and historical documentation are retained. Version references synchronized.

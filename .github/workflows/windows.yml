@@ -95,6 +95,53 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.version.outputs.value }}" GH3ChartStudio.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # Exercise the real Windows binary metadata for every build, not just
+      # the Python version string. A bad dev suffix previously broke ISCC.
+      - name: Verify installer version metadata
+        shell: pwsh
+        env:
+          GH3_APP_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $version = $env:GH3_APP_VERSION
+          if ($version -notmatch '^\d+\.\d+\.\d+(\.dev\d+)?${{ steps.version.outputs.value }}
+          path: installer/output/*.exe
+
+      - name: Attach installer to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = @((Get-ChildItem installer/output/*.exe).FullName)
+          $assets += @((Get-ChildItem dist/GH3ChartStudio-Python-*.zip).FullName)
+          gh release upload "${{ github.event.release.tag_name }}" $assets --clobber
+        shell: pwsh
+) {
+            throw "Unexpected application version format: $version"
+          }
+          $numeric = ($version -replace '\.dev\d+${{ steps.version.outputs.value }}
+          path: installer/output/*.exe
+
+      - name: Attach installer to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = @((Get-ChildItem installer/output/*.exe).FullName)
+          $assets += @((Get-ChildItem dist/GH3ChartStudio-Python-*.zip).FullName)
+          gh release upload "${{ github.event.release.tag_name }}" $assets --clobber
+        shell: pwsh
+, '') + '.0'
+          $exe = Get-Item -LiteralPath "installer/output/GH3ChartStudio-Setup-$version.exe" -ErrorAction Stop
+          $info = $exe.VersionInfo
+          $actual = @($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart) -join '.'
+          if ($actual -ne $numeric) {
+            throw "Installer numeric version $actual does not match $numeric"
+          }
+          if ($info.ProductVersion -cne $version) {
+            throw "Installer product version '$($info.ProductVersion)' does not match '$version'"
+          }
+          Write-Host "Installer version verified: $version (numeric $actual)"
+
       - uses: actions/upload-artifact@v4
         with:
           name: GH3ChartStudio-Setup-${{ steps.version.outputs.value }}
