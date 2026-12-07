@@ -495,6 +495,7 @@ def _worker_context():
 # The subprocess pool is the only safe place to forcibly stop a blocked
 # decoder/parser on Python 3.11. Keep active jobs small and poll cancellation.
 PROCESS_STALL_SECONDS=45
+SONG_TIMEOUT_SECONDS=90
 SCAN_POLL_SECONDS=0.2
 
 
@@ -520,7 +521,7 @@ def _stop_process_pool(pool,diagnostics=None,reason='cancel'):
         except (OSError,ValueError,AttributeError,AssertionError):pass
 
 
-def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None,processes=None,diagnostics=None):
+def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None,processes=None,diagnostics=None,checkpoints=None):
     """Inspect song folders in parallel without queuing an entire large pack.
 
     The result preserves discovery order. Cancel immediately stops submissions,
@@ -543,22 +544,48 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
     completed_in_process=0
     fallback=None
     interrupted=False
+    last_suspect=None
+    scan_failures=[]
+    restored=0
     workers=min(workers or (process_workers() if processes else scan_workers()),max(1,total))
     cache_by_group=_cache_entries_for_groups(groups,fingerprint_cache) if processes else None
 
     def finished(index,row):
-        if row is not None:results[index]=row
+        if row is not None:
+            results[index]=row
+            if checkpoints:checkpoints.save(groups[index][0],row)
         if diagnostics:diagnostics.progress(len(results),total,str(groups[index][0]))
         progress(len(results),total,str(groups[index][0]))
 
+    def problem(index,reason):
+        folder,paths=groups[index]
+        row={'path':str(paths[0] if paths else folder),'errors':[str(reason)],
+             'warnings':[],'changes':[],'metadata':{'Name':folder.name},
+             'audio':'','song':None,'hashes':{},'timing':{},'scan_status':'failed'}
+        scan_failures.append(str(folder))
+        if diagnostics:diagnostics.log(f'SONG_SKIPPED reason={reason!r} folder={str(folder)!r}')
+        finished(index,row)
+
+    if checkpoints:
+        for index,(folder,_) in enumerate(groups):
+            if cancel():break
+            row=checkpoints.load(folder)
+            if row is not None:
+                finished(index,row)
+                restored+=1
+        metrics['checkpoint_reused']=restored
+        if diagnostics:diagnostics.log(f'CHECKPOINT_RESTORED songs={restored}/{total}')
+
     def execute(indices,make_pool,mode_name,max_active):
-        nonlocal interrupted,completed_in_process
+        nonlocal interrupted,completed_in_process,last_suspect
+        last_suspect=None
         pool=None
         try:pool=make_pool()
         except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,RuntimeError) as exc:
             if diagnostics:diagnostics.log(f'POOL_CREATE_FAILED mode={mode_name} error={exc!r}')
             return exc
         pending={}
+        submitted_at={}
         iterator=iter(indices)
         exhausted=False
         failure=None
@@ -591,11 +618,23 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                                 if diagnostics:diagnostics.log(f'THREAD_END folder={str(groups[idx][0])!r}')
                         future=pool.submit(one)
                     pending[future]=index
+                    submitted_at[future]=time.monotonic()
                 if not pending:break
+                # A single wedged song must be caught even when the other
+                # workers keep reporting progress.
+                now=time.monotonic()
+                overdue=[f for f,when in submitted_at.items()
+                         if f in pending and now-when>=SONG_TIMEOUT_SECONDS]
+                if overdue:
+                    last_suspect=pending[overdue[0]]
+                    failure=TimeoutError(f'Song inspection exceeded {SONG_TIMEOUT_SECONDS}s')
+                    if diagnostics:diagnostics.log(f'SONG_TIMEOUT folder={str(groups[last_suspect][0])!r}')
+                    break
                 done,_=wait(tuple(pending),timeout=SCAN_POLL_SECONDS,return_when=FIRST_COMPLETED)
                 if not done:
                     idle=time.monotonic()-last_completion
                     if idle>=PROCESS_STALL_SECONDS:
+                        last_suspect=next(iter(pending.values()),None)
                         failure=TimeoutError(f'No {mode_name} inspection finished for {idle:.1f} seconds')
                         if diagnostics:
                             diagnostics.log(f'SCAN_WORKER_TIMEOUT mode={mode_name} '
@@ -604,8 +643,10 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                     continue
                 for future in done:
                     index=pending.pop(future)
+                    submitted_at.pop(future,None)
                     try:value=future.result()
                     except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,RuntimeError) as exc:
+                        last_suspect=index
                         failure=exc;break
                     if mode_name=='processes':
                         row,entries=value
@@ -630,19 +671,34 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
 
     if processes and not cancel():
         if diagnostics:diagnostics.stage('process-inspection',total)
-        failure=execute(range(total),lambda:ProcessPoolExecutor(max_workers=workers,mp_context=_worker_context()),
-                        'processes',max(1,2*workers))
-        if failure is not None:
+        # Restart a failed large-pack worker pool without restarting successful
+        # songs. One suspected offender per failure is flagged for review.
+        restarts=0
+        while not cancel():
+            missing=[i for i in range(total) if i not in results]
+            if not missing:break
+            failure=execute(missing,lambda:ProcessPoolExecutor(max_workers=workers,mp_context=_worker_context()),
+                            'processes',max(1,2*workers))
+            if failure is None:break
             fallback=f'{type(failure).__name__}: {failure}'
             metrics['process_fallback']=fallback
             if diagnostics:diagnostics.log('POOL_FALLBACK '+fallback)
-            # Large-pack fallback must not recreate the same blocked workload
-            # inside native Python threads that cannot be terminated safely.
-            if total>PROCESS_MIN_SONGS:
+            if total<=PROCESS_MIN_SONGS:
+                mode='threads'
+                break
+            restarts+=1
+            if last_suspect is not None and last_suspect not in results:
+                problem(last_suspect,f'Worker stalled or failed: {failure}. Use Retry Failed Songs.')
+            if diagnostics:diagnostics.log(f'POOL_RESTART attempt={restarts} still_missing={total-len(results)}')
+            if restarts>=4 or last_suspect is None:
                 interrupted=True
-                metrics['incomplete_reason']='Multi-core worker stopped. Completed rows retained; scan again or inspect log.'
-                if diagnostics:diagnostics.log('SCAN_PARTIAL_RETURN no unsafe large-pack thread retry')
-            else:mode='threads'
+                metrics['incomplete_reason']='Worker pool repeatedly stopped; remaining songs marked for retry.'
+                if diagnostics:diagnostics.log('SCAN_RECOVERY_LIMIT_REACHED')
+                break
+        if interrupted and not cancel():
+            for index in range(total):
+                if index not in results:
+                    problem(index,'Not inspected after worker recovery limit; retry this song.')
     if not processes or (mode=='threads' and not interrupted):
         # This path is used for small packs and short process-pool recovery.
         if diagnostics:diagnostics.stage('thread-recovery' if fallback else 'thread-inspection',total)
@@ -657,6 +713,8 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                 if diagnostics:diagnostics.log('THREAD_SCAN_PARTIAL '+str(failure))
         workers=thread_workers
     rows=[results[i] for i in sorted(results)]
+    metrics['scan_problems']=len(scan_failures)
+    metrics['problem_folders']=scan_failures
     stages={}
     for row in rows:
         for key,value in (row.get('timing') or {}).items():stages[key]=round(stages.get(key,0)+value,3)

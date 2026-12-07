@@ -145,7 +145,11 @@ def test_stuck_process_worker_is_terminated_then_falls_back(tmp_path,monkeypatch
             self.calls.append((wait,cancel_futures))
     monkeypatch.setattr(concurrent.futures,'ProcessPoolExecutor',StalledPool)
     # No completion at all: watchdog reports timeout, no unbounded blocking.
-    monkeypatch.setattr(concurrent.futures,'wait',lambda *args,**kwargs:(set(),set(args[0])))
+    real_wait=concurrent.futures.wait
+    def wait_for_mock_only(futures,*args,**kwargs):
+        if all(isinstance(f,NeverReturns) for f in futures):return set(),set(futures)
+        return real_wait(futures,*args,**kwargs)
+    monkeypatch.setattr(concurrent.futures,'wait',wait_for_mock_only)
     monkeypatch.setattr(cleaner,'PROCESS_STALL_SECONDS',0.01)
     metrics={}
     expected=inspect_groups(discover_charts(root),processes=False,workers=2)
@@ -273,6 +277,39 @@ def test_broken_large_pool_returns_partial_instead_of_uncancellable_threads(tmp_
                         lambda *args:(_ for _ in ()).throw(AssertionError('unsafe large thread retry')))
     metrics={}
     rows=inspect_groups(groups,processes=True,workers=2,scan_metrics=metrics)
-    assert rows==[] and metrics['cancelled']
+    assert len(rows)==40 and metrics['cancelled']
+    assert metrics['scan_problems']==40
+    assert all(row['scan_status']=='failed' and row['errors'] for row in rows)
     assert 'incomplete_reason' in metrics
     assert metrics['parallel']=='processes'
+
+
+def test_large_pack_recovers_after_one_stalled_worker(tmp_path,monkeypatch):
+    groups=[(tmp_path/f'Artist - Track {i}',[tmp_path/f'Artist - Track {i}'/'notes.chart']) for i in range(30)]
+    class FakeFuture:
+        def __init__(self,index,stuck):self.index=index;self.stuck=stuck
+        def result(self):
+            return ({'path':str(groups[self.index][1][0]),'errors':[],'warnings':[],
+                     'changes':[],'metadata':{},'audio':'','hashes':{},'song':None,
+                     'timing':{}}, {})
+        def cancel(self):pass
+    pools=[]
+    class FakePool:
+        _processes={}
+        def __init__(self,**kwargs):self.first=not pools;pools.append(self)
+        def submit(self,fn,item,*args):
+            index=next(i for i,g in enumerate(groups) if g==item)
+            return FakeFuture(index,self.first)
+        def shutdown(self,**kwargs):pass
+    def fake_wait(futures,**kwargs):
+        return (set(),set(futures)) if all(f.stuck for f in futures) else ({next(iter(futures))},set())
+    monkeypatch.setattr(concurrent.futures,'ProcessPoolExecutor',FakePool)
+    monkeypatch.setattr(concurrent.futures,'wait',fake_wait)
+    monkeypatch.setattr(cleaner,'PROCESS_STALL_SECONDS',0.01)
+    metrics={}
+    rows=inspect_groups(groups,processes=True,workers=2,scan_metrics=metrics)
+    assert len(rows)==len(groups)
+    assert metrics['scan_problems']==1
+    assert sum(bool(row['errors']) for row in rows)==1
+    assert len(pools)==2
+    assert [row['path'] for row in rows]==[str(g[1][0]) for g in groups]

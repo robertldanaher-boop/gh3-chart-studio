@@ -1,5 +1,5 @@
 # GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
-Updated December 4, 2026 · v0.18.38 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+Updated December 4, 2026 · v0.19.0 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
 
 ## Quick start
 - Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
@@ -49,6 +49,9 @@ Windows CI of v0.18.36 failed 1 test (474 passed): `tests/test_parallel_work.py:
 
 ## v0.18.38 — View Scan Log and UI hang awareness (December 7, 2026)
 Following repeated 693/1561 stalls with no visible diagnostic option, the main footer now includes a permanently visible **View Scan Log** button, active even during long scans/cancellation. It opens `%LOCALAPPDATA%\\GH3ChartStudio\\scan_diagnostics.log` using QDesktopServices, or explains the location when absent. The existing 1s clock checks collection scans for 45s without progress and shows a persistent visible warning. Partial scan statuses surface their `incomplete_reason` and direct users to the log. New Qt regression test covers log button availability, simulated idle timeout warning and cancellation. Check Windows CI and real-world pack scan; no root-cause fix assumed.
+
+## v0.19.0 — Recovery and checkpoints (December 7, 2026)
+Following repeated 693/1561 stall, this milestone adds `gh3studio/scan_checkpoints.py` (JSON+gzip, dataclass/Fraction typed, no pickle), `Resume / Retry Failed Songs` button in CleanerPanel, source-folder-keyed checkpoint reuse, and process pool restart on a 45s overall no-progress or 90s per-song timeout. A suspected worker-offending song becomes a blocked review row, and processing continues in a fresh pool up to four restarts. On repeated failure, all remaining items are blocked and logged, retaining the partial review. Fixed positional source-root matching for missing results. Also fixes Qt Windows Path separator assertion that broke v0.18.38 CI. See tests/test_scan_checkpoints.py and tests/test_parallel_work.py. Tests and CI MUST be checked before installing. Large scans can be retried in place with cached success; manual overrides are not saved in checkpoints.
 
 ## Remaining work and quality gates
 - v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 passed Windows CI run 47430187536 (446 tests). v0.18.27 passed Windows CI run 47436075688 (453 tests). v0.18.28 passed Windows CI run 47438486072 (460 tests) after test fixes (test_cleaner_bulk_selection_and_visible_start now uses distinct songs, since identical fixtures are duplicates). v0.18.29 passed run 47439293090. Link only a `GH3ChartStudio-Python-0.18.30` artifact from a successful run of the branch head. Check the **new** Windows CI status before claiming success.

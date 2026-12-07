@@ -172,7 +172,7 @@ def test_scan_log_button_visible_and_usable_during_work(app,tmp_path,monkeypatch
     with patch.object(QDesktopServices,'openUrl',return_value=True) as opened:
         window.view_scan_log.click()
         assert opened.call_count==1
-        assert opened.call_args.args[0].toLocalFile()==str(logfile)
+        assert Path(opened.call_args.args[0].toLocalFile())==logfile
     window.run_job('Scanning 1 source folders and preparing review…',
         lambda cancel: time.sleep(.06),lambda _:None,True)
     app.processEvents()

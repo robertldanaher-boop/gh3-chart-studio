@@ -1,3 +1,13 @@
+# 0.19.0 — Resumable, fault-isolated large collection inspection (first milestone)
+
+- **Resume / Retry Failed Songs** control in the guided collection review: one click reuses the previous recursive folder discovery and resumes using disk checkpoints of successfully inspected, unchanged songs.
+- Persistent per-folder gzip JSON checkpoints (not pickle) restore parsed charts, note timing, sustains, metadata and review state on subsequent scans when source stat signatures and inspection options are unchanged; exports still rehash original source files. Checkpoint schema and typing are restricted; corrupted cache files are ignored.
+- Large scan process pools now restart after a worker stall/failure, preserving completed results. The suspected offending song is flagged as blocked, with its folder/reason logged, while other songs are scanned in a fresh pool. A four-restart limit prevents endless repeated failures; outstanding items are marked for retry rather than silently omitted.
+- Per-song worker deadline (90s) applies even if other songs continue completing; whole-pool no-progress watchdog remains 45s. Workers are forcibly shut down when a pool stalls. Original chart/audio folders are never modified by inspection.
+- Partial song results now retain correct source-root ownership (mapped by actual song folder, not row position). The UI reports inspection failures, recovered checkpoints and a retry action.
+- Corrected Windows test for the View Scan Log URL path to compare normalized Path values. Added tests for worker recovery, interrupted scans, checkpoint validity and corrupt checkpoint handling.
+- **Limitations:** a timed-out song may be healthy but slow. It is left blocked and can be retried. Running several manual scan variants uses separate option-specific checkpoints. Very large collections need a real Windows user test; unit tests and CI do not prove Wii/TheGHOST compatibility.
+
 # 0.18.38 — Accessible live scan log and visible hang warning
 
 - Always-visible **View Scan Log** footer button opens the persistent %LOCALAPPDATA%/GH3ChartStudio/scan_diagnostics.log, including while a scan or cancellation is running. If no log has been created, the UI explains its expected location.

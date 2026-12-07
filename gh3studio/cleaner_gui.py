@@ -114,6 +114,10 @@ class CleanerPanel(QWidget):
         self.status=QLabel('Step 1 · Choose a folder. Charts, audio and metadata are matched inside each song folder.');self.status.setWordWrap(True);self.status.setObjectName('nextStep');outer.addWidget(self.status)
         row=QHBoxLayout();outer.addLayout(row)
         self.open_output=QPushButton('Open results / logs');self.open_output.clicked.connect(self.open_folder);row.addWidget(self.open_output)
+        self.retry_scan=QPushButton('Resume / Retry Failed Songs')
+        self.retry_scan.setToolTip('Reuse saved successful inspections and recheck unfinished or failed song folders. Originals are unchanged.')
+        self.retry_scan.clicked.connect(self.resume_scan)
+        self.retry_scan.hide();row.addWidget(self.retry_scan)
         # Offered when checked songs are blocked: export the rest and record why the others were skipped.
         self.skip_button=QPushButton('Skip blocked songs and export the rest');self.skip_button.clicked.connect(self.skip_blocked_and_export)
         self.skip_button.setToolTip('Blocked songs are not exported; each one and its reason is listed in Results and cleanup.log.')
@@ -288,6 +292,8 @@ class CleanerPanel(QWidget):
         self.source_label.setToolTip('\n'.join(str(r) for r in roots))
         self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
         options=self.inspection_options();metrics=self.scan_metrics
+        from .scan_checkpoints import ScanCheckpoints
+        checkpoints=ScanCheckpoints(options)
         diagnostics=ScanDiagnostics()
         self.scan_diagnostics_path=str(diagnostics.path)
         reuse=lambda root:(reuse_discovery is True or (isinstance(reuse_discovery,(set,frozenset)) and str(root) in reuse_discovery))
@@ -317,15 +323,26 @@ class CleanerPanel(QWidget):
             metrics.update(totals,discovery_complete=complete,discovery_reused=bool(reused) and len(reused)==len(roots),sources=len(roots))
             if len(groups)>2000:raise ChartError('Over 2,000 song folders across the selected sources; select fewer folders')
             diagnostics.stage('song-inspection',len(groups))
-            rows=[] if cancel() else inspect_groups(groups,cancel,emit,inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=metrics,diagnostics=diagnostics)
+            rows=[] if cancel() else inspect_groups(groups,cancel,emit,inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=metrics,diagnostics=diagnostics,checkpoints=checkpoints)
             diagnostics.stage('assign-source-roots',len(groups))
-            for row,root in zip(rows,owners):row['source_root']=str(root)
+            by_folder={str(Path(folder).resolve()).casefold():str(root)
+                       for (folder,_),root in zip(groups,owners)}
+            # Finished rows may omit timed-out entries and arrive out of order.
+            # Do not zip the subset of rows with the full source list.
+            for row in rows:
+                source=Path(row['path']).resolve()
+                row['source_root']=by_folder.get(str(source.parent).casefold(),
+                                                 by_folder.get(str(source).casefold(),str(roots[0])))
             if cancel():metrics['cancelled']=True
             diagnostics.log(f'SCAN_FINISHED rows={len(rows)} total={len(groups)} metrics={metrics!r}')
             return rows,per_root
         label=('Checking songs from this session\'s folder search…' if reused and len(reused)==len(roots) else
                f'Scanning {len(roots)} source folders and preparing review…' if len(roots)>1 else 'Scanning charts and preparing cleanup review…')
         self.owner.run_job(label,work,self.scanned,True)
+    def resume_scan(self):
+        if self.owner.busy() or not getattr(self,'roots',None):return
+        self.scan(self.roots,reuse_discovery=True)
+
     def add_source(self):
         """Add another source folder to the current queue; already-searched sources
         are not searched again."""
@@ -347,7 +364,10 @@ class CleanerPanel(QWidget):
         if hasattr(self.fingerprint_cache,'flush'):
             self.fingerprint_cache.flush()
         duplicates=mark_duplicates(rows) and sum(1 for r in rows if r.get('duplicate_of'))
+        problems=self.scan_metrics.get('scan_problems',0)
         self.rows=rows;self.render();self.steps.set_step(1)
+        self.retry_scan.setVisible(bool(problems or self.scan_metrics.get('cancelled')))
+        if problems:self.owner.log_line(f'COLLECTION REVIEW: {problems} song folders failed inspection; Resume / Retry Failed Songs is available.')
         if diagnostic_path:append_line(diagnostic_path,f'GUI_RENDER_FINISHED rows={len(rows)}')
         sources=len(getattr(self,'roots',[]) or [1])
         if self.scan_metrics.get('cancelled'):
@@ -360,6 +380,12 @@ class CleanerPanel(QWidget):
                  + ('Reason: '+str(reason)+'. ' if reason else '')
                  + 'View Scan Log for details. Choose the folder again to scan everything.')
                 if total else 'Scan cancelled before any songs were checked. View Scan Log for details.')
+            return
+        if problems:
+            self.status.setText(f'{len(rows)} of {self.scan_metrics.get("folders",len(rows))} song folders accounted for; '
+                                f'{problems} worker failures need review. '
+                                f'{self.scan_metrics.get("checkpoint_reused",0)} unchanged songs restored from checkpoints. '
+                                'Use Resume / Retry Failed Songs to recheck failures. View Scan Log for details.')
             return
         if not rows:
             self.status.setText('No .chart or .mid files found under '+('these folders' if sources>1 else 'this folder')+', including subfolders. '
@@ -645,7 +671,7 @@ class CleanerPanel(QWidget):
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan):widget.setEnabled(not busy)
         self.export_button.setEnabled(not busy and bool(self.rows))
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)
