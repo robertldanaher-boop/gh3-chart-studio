@@ -1,5 +1,5 @@
 # GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
-Updated December 4, 2026 · v0.18.35 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+Updated December 4, 2026 · v0.18.36 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
 
 ## Quick start
 - Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
@@ -40,6 +40,9 @@ After persistent fingerprints were introduced, per-song `_cache_entries_for` sca
 
 ## v0.18.35 — Large-pack scan diagnostics (December 7, 2026)
 User's 1,561-song collection appeared stalled at 693 songs, CPU ~6%, Python memory ~859MB. Existing start_windows.log showed test suite and startup, not song-level inspection. New `gh3studio/scan_diagnostics.py` creates `%LOCALAPPDATA%\\GH3ChartStudio\\scan_diagnostics.log`, logs scan stage, every completed song, subprocess WORKER_START/END and PID, GUI render completion, fallback, 15s heartbeat and 45s STALL_WARNING with parent thread traceback. The monitor is independent of blocked GUI worker. Logs are observational only; no automatic skip/recovery of a stuck native-code thread. Instruct user to upload scan_diagnostics.log after a stall. CI needed.
+
+## v0.18.36 — Large-pack cancellation and close safety (December 7, 2026)
+After v0.18.35 diagnostics, user requested cancellation behavior fix. The process scan now has a bounded submission window of 2× worker count, 0.2s cancel polling, forced terminate/kill and bounded joins of active subprocesses on cancel, with events in scan_diagnostics.log. Large failed process pools retain partial results and return instead of retrying all remaining songs in unkillable threads. Small packs still support thread fallback, which cannot kill native blocked threads (document limitation). Qt Window.closeEvent sets close_after_cancel and closes itself after Worker.finished rather than asking user to close again. Regression tests for 1,561-song cancellation, large process pool failure, and GUI-close request. Check CI run and ZIP before installation.
 
 ## Remaining work and quality gates
 - v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 passed Windows CI run 47430187536 (446 tests). v0.18.27 passed Windows CI run 47436075688 (453 tests). v0.18.28 passed Windows CI run 47438486072 (460 tests) after test fixes (test_cleaner_bulk_selection_and_visible_start now uses distinct songs, since identical fixtures are duplicates). v0.18.29 passed run 47439293090. Link only a `GH3ChartStudio-Python-0.18.30` artifact from a successful run of the branch head. Check the **new** Windows CI status before claiming success.

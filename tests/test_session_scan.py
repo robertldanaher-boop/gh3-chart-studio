@@ -140,3 +140,18 @@ def test_footer_cancel_stops_a_running_job(app):
     assert not w.footer_cancel.isVisible()
     wait(w)
     w.close(); app.processEvents()
+
+
+def test_close_during_cancellable_scan_requests_stop_and_closes(app):
+    import time
+    from PySide6.QtTest import QTest
+    window=Window(); window.show()
+    window.run_job('Scanning song pack',lambda cancel:time.sleep(.04) or 'stopped',
+                   lambda result:None,True)
+    window.close()
+    assert window.close_after_cancel and window.worker.isInterruptionRequested()
+    wait(window)
+    QTest.qWait(40)
+    app.processEvents()
+    # The window is deleted after the worker finishes, rather than destroying
+    # a still-running QThread.

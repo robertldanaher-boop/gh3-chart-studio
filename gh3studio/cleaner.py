@@ -492,134 +492,183 @@ def _worker_context():
     return context
 
 
+# The subprocess pool is the only safe place to forcibly stop a blocked
+# decoder/parser on Python 3.11. Keep active jobs small and poll cancellation.
+PROCESS_STALL_SECONDS=45
+SCAN_POLL_SECONDS=0.2
+
+
+def _stop_process_pool(pool,diagnostics=None,reason='cancel'):
+    """Best-effort bounded process shutdown, including unresponsive workers."""
+    if diagnostics:diagnostics.log(f'POOL_SHUTDOWN reason={reason}')
+    processes=list((getattr(pool,'_processes',None) or {}).values())
+    for worker in processes:
+        try:
+            if diagnostics:diagnostics.log(f'WORKER_TERMINATE pid={getattr(worker,"pid",None)}')
+            worker.terminate()
+        except (OSError,ValueError,AttributeError):pass
+    # Do not wait for the executor's result handler after worker death.
+    try:pool.shutdown(wait=False,cancel_futures=True)
+    except (OSError,RuntimeError):pass
+    for worker in processes:
+        try:
+            worker.join(timeout=0.2)
+            if worker.is_alive():
+                if diagnostics:diagnostics.log(f'WORKER_KILL pid={getattr(worker,"pid",None)}')
+                worker.kill()
+                worker.join(timeout=0.2)
+        except (OSError,ValueError,AttributeError,AssertionError):pass
+
+
 def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None,processes=None,diagnostics=None):
-    """Inspect each discovered song folder; rows keep discovery order.
+    """Inspect song folders in parallel without queuing an entire large pack.
 
-    processes=None chooses separate processes for collections of PROCESS_MIN_SONGS
-    or more (true multi-core), threads otherwise; True/False forces the choice.
-    Each song is independent: inspect_chart reads only its own files and returns a
-    new row. With processes, each worker gets the hash-cache entries for its own
-    folder and returns new ones, merged here. If processes cannot start, the scan
-    falls back to threads and records why. Cancelling stops songs that have not
-    started; finished songs are kept and scan_metrics records cancelled=True.
+    The result preserves discovery order. Cancel immediately stops submissions,
+    polls the pool at SCAN_POLL_SECONDS and force-stops active subprocesses.
+    Broken large process pools return completed rows rather than automatically
+    retrying thousands of songs in unkillable threads. Small runs can fall back
+    to threads, where cancellation stays responsive to the UI (but native
+    threads cannot safely be killed).
     """
-    inspect_start=time.perf_counter()
+    from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, wait, FIRST_COMPLETED
+    from concurrent.futures.process import BrokenProcessPool
+    import pickle
+    started=time.perf_counter()
     groups=list(groups)
-    if processes is None:processes=len(groups)>=PROCESS_MIN_SONGS and process_workers()>1
+    total=len(groups)
     metrics=scan_metrics if scan_metrics is not None else {}
-    rows=[];done=0;mode='threads'
-
-    def collect(futures,unpack):
-        nonlocal done
-        try:
-            for (folder,_),future in zip(groups,futures):
-                if future.cancelled():break
-                value=future.result()
-                row=unpack(value)
-                progress(done,len(groups),str(folder))
-                if row is not None:rows.append(row)
-                done+=1
-                if cancel():
-                    for pending in futures:pending.cancel()
-        finally:
-            for pending in futures:pending.cancel()
-
-    # Store results by discovered index. A failed process pool must never force
-    # already completed songs through parsing/hash calculation a second time.
-    results_by_index={}
+    if processes is None:processes=total>=PROCESS_MIN_SONGS and process_workers()>1
+    mode='processes' if processes else 'threads'
+    results={}
     completed_in_process=0
-    if processes:
-        from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED
-        from concurrent.futures.process import BrokenProcessPool
-        import pickle
-        count=min(workers or process_workers(),max(1,len(groups)))
+    fallback=None
+    interrupted=False
+    workers=min(workers or (process_workers() if processes else scan_workers()),max(1,total))
+    cache_by_group=_cache_entries_for_groups(groups,fingerprint_cache) if processes else None
+
+    def finished(index,row):
+        if row is not None:results[index]=row
+        if diagnostics:diagnostics.progress(len(results),total,str(groups[index][0]))
+        progress(len(results),total,str(groups[index][0]))
+
+    def execute(indices,make_pool,mode_name,max_active):
+        nonlocal interrupted,completed_in_process
         pool=None
-        failed=False
+        try:pool=make_pool()
+        except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,RuntimeError) as exc:
+            if diagnostics:diagnostics.log(f'POOL_CREATE_FAILED mode={mode_name} error={exc!r}')
+            return exc
+        pending={}
+        iterator=iter(indices)
+        exhausted=False
+        failure=None
+        last_completion=time.monotonic()
+        # Keep a bounded number of in-flight jobs; avoid 1,561 simultaneous
+        # futures and their queued inputs/results in RAM.
         try:
-            pool=ProcessPoolExecutor(max_workers=count,mp_context=_worker_context())
-            pending={}
-            cache_by_group=_cache_entries_for_groups(groups,fingerprint_cache)
-            for index,item in enumerate(groups):
-                if cancel():break
-                if diagnostics:
-                    future=pool.submit(_inspect_group_in_process,item,inspect_options,
-                                       cache_by_group[index],str(diagnostics.path))
-                else:
-                    future=pool.submit(_inspect_group_in_process,item,inspect_options,
-                                       cache_by_group[index])
-                pending[future]=index
-            # An overall 45-second no-progress watchdog, reset on every
-            # successful completion, avoids N*45 seconds of cumulative stalls.
-            deadline=time.monotonic()+45
-            while pending and not cancel():
-                remaining=deadline-time.monotonic()
-                if remaining<=0:raise TimeoutError('No inspection worker completed within 45 seconds')
-                finished,_=wait(tuple(pending),timeout=remaining,return_when=FIRST_COMPLETED)
-                if not finished:raise TimeoutError('No inspection worker completed within 45 seconds')
-                for future in finished:
-                    index=pending.pop(future)
-                    row,entries=future.result()
-                    if fingerprint_cache is not None:fingerprint_cache.update(entries)
-                    if row is not None:results_by_index[index]=row
-                    completed_in_process+=1
-                    if diagnostics:diagnostics.progress(completed_in_process,len(groups),str(groups[index][0]))
-                    progress(completed_in_process,len(groups),str(groups[index][0]))
-                    deadline=time.monotonic()+45
-            mode='processes';workers=count
-        except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,TimeoutError) as exc:
-            metrics['process_fallback']=f'{type(exc).__name__}: {exc}'
-            if diagnostics:diagnostics.log('POOL_FALLBACK '+metrics['process_fallback'])
-            failed=True;processes=False
-        except BaseException:
-            failed=True
-            raise
-        finally:
-            if pool is not None:
-                if failed or cancel():
-                    # Python 3.11 has no public ProcessPoolExecutor termination
-                    # API. Emergency cleanup is the only use of _processes.
-                    for worker in list((getattr(pool,'_processes',None) or {}).values()):
-                        try:worker.terminate()
-                        except (OSError,ValueError):pass
-                    pool.shutdown(wait=False,cancel_futures=True)
-                else:pool.shutdown(wait=True)
-    if not processes and not cancel():
-        if diagnostics:diagnostics.stage('thread-recovery' if metrics.get('process_fallback') else 'thread-inspection',len(groups))
-        # Preserve the finished results across a broken pool and only retry the
-        # missing chart folders. Threaded work keeps deterministic output order.
-        from concurrent.futures import ThreadPoolExecutor
-        missing=[i for i in range(len(groups)) if i not in results_by_index]
-        workers=scan_workers() if metrics.get('process_fallback') else (workers or scan_workers())
-        def one(index):
-            return None if cancel() else _inspect_group(groups[index],inspect_options,fingerprint_cache)
-        if workers==1 or len(missing)<2:
-            for index in missing:
-                if cancel():break
-                row=one(index)
-                if row is not None:results_by_index[index]=row
-                if diagnostics:diagnostics.progress(len(results_by_index),len(groups),str(groups[index][0]))
-                progress(len(results_by_index),len(groups),str(groups[index][0]))
-        else:
-            with ThreadPoolExecutor(max_workers=workers,thread_name_prefix='gh3-scan') as pool:
-                pending={pool.submit(one,index):index for index in missing}
-                for index in missing:
-                    if cancel():
-                        for future in pending:future.cancel()
+            while True:
+                if cancel():
+                    interrupted=True
+                    if diagnostics:diagnostics.log(f'SCAN_CANCEL_REQUESTED mode={mode_name} active={len(pending)} '
+                                                   f'completed={len(results)}/{total}')
+                    break
+                while len(pending)<max_active and not exhausted and not cancel():
+                    try:index=next(iterator)
+                    except StopIteration:
+                        exhausted=True;break
+                    item=groups[index]
+                    if mode_name=='processes':
+                        if diagnostics:
+                            future=pool.submit(_inspect_group_in_process,item,inspect_options,cache_by_group[index],
+                                               str(diagnostics.path))
+                        else:future=pool.submit(_inspect_group_in_process,item,inspect_options,cache_by_group[index])
+                    else:
+                        def one(idx=index):
+                            if cancel():return None
+                            if diagnostics:diagnostics.log(f'THREAD_START folder={str(groups[idx][0])!r}')
+                            try:return _inspect_group(groups[idx],inspect_options,fingerprint_cache)
+                            finally:
+                                if diagnostics:diagnostics.log(f'THREAD_END folder={str(groups[idx][0])!r}')
+                        future=pool.submit(one)
+                    pending[future]=index
+                if not pending:break
+                done,_=wait(tuple(pending),timeout=SCAN_POLL_SECONDS,return_when=FIRST_COMPLETED)
+                if not done:
+                    idle=time.monotonic()-last_completion
+                    if idle>=PROCESS_STALL_SECONDS:
+                        failure=TimeoutError(f'No {mode_name} inspection finished for {idle:.1f} seconds')
+                        if diagnostics:
+                            diagnostics.log(f'SCAN_WORKER_TIMEOUT mode={mode_name} '
+                                            f'active_songs={[str(groups[i][0]) for i in pending.values()]!r}')
                         break
-                    future=next(f for f,i in pending.items() if i==index)
-                    row=future.result()
-                    if row is not None:results_by_index[index]=row
-                    if diagnostics:diagnostics.progress(len(results_by_index),len(groups),str(groups[index][0]))
-                    progress(len(results_by_index),len(groups),str(groups[index][0]))
-    rows=[results_by_index[i] for i in sorted(results_by_index)]
-    done=len(rows)
-    metrics['process_completed_before_fallback']=completed_in_process if metrics.get('process_fallback') else 0
-    stage={}
+                    continue
+                for future in done:
+                    index=pending.pop(future)
+                    try:value=future.result()
+                    except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,RuntimeError) as exc:
+                        failure=exc;break
+                    if mode_name=='processes':
+                        row,entries=value
+                        if fingerprint_cache is not None:fingerprint_cache.update(entries)
+                        completed_in_process+=1
+                    else:row=value
+                    finished(index,row)
+                    last_completion=time.monotonic()
+                if failure:break
+        except (BrokenProcessPool,pickle.PicklingError,OSError,AttributeError,RuntimeError) as exc:
+            failure=exc
+        finally:
+            if interrupted or failure:
+                for future in pending:future.cancel()
+                if mode_name=='processes':_stop_process_pool(pool,diagnostics,'cancel' if interrupted else 'failure')
+                else:
+                    # Threads are not killable. Do not block the UI shutdown
+                    # waiting inside ThreadPoolExecutor.__exit__.
+                    pool.shutdown(wait=False,cancel_futures=True)
+            else:pool.shutdown(wait=True)
+        return failure
+
+    if processes and not cancel():
+        if diagnostics:diagnostics.stage('process-inspection',total)
+        failure=execute(range(total),lambda:ProcessPoolExecutor(max_workers=workers,mp_context=_worker_context()),
+                        'processes',max(1,2*workers))
+        if failure is not None:
+            fallback=f'{type(failure).__name__}: {failure}'
+            metrics['process_fallback']=fallback
+            if diagnostics:diagnostics.log('POOL_FALLBACK '+fallback)
+            # Large-pack fallback must not recreate the same blocked workload
+            # inside native Python threads that cannot be terminated safely.
+            if total>PROCESS_MIN_SONGS:
+                interrupted=True
+                metrics['incomplete_reason']='Multi-core worker stopped. Completed rows retained; scan again or inspect log.'
+                if diagnostics:diagnostics.log('SCAN_PARTIAL_RETURN no unsafe large-pack thread retry')
+            else:mode='threads'
+    if not processes or (mode=='threads' and not interrupted):
+        # This path is used for small packs and short process-pool recovery.
+        if diagnostics:diagnostics.stage('thread-recovery' if fallback else 'thread-inspection',total)
+        missing=[i for i in range(total) if i not in results]
+        thread_workers=min(scan_workers() if fallback else workers,max(1,len(missing)))
+        if missing and not cancel():
+            failure=execute(missing,lambda:ThreadPoolExecutor(max_workers=thread_workers,thread_name_prefix='gh3-scan'),
+                            'threads',max(1,2*thread_workers))
+            if failure:
+                interrupted=True
+                metrics['incomplete_reason']=f'Thread scan stopped: {failure}'
+                if diagnostics:diagnostics.log('THREAD_SCAN_PARTIAL '+str(failure))
+        workers=thread_workers
+    rows=[results[i] for i in sorted(results)]
+    stages={}
     for row in rows:
-        for key,value in (row.get('timing') or {}).items():stage[key]=round(stage.get(key,0)+value,3)
-    metrics.update(inspection_seconds=round(time.perf_counter()-inspect_start,3),songs=len(rows),folders=len(groups),
-                   inspected=len(rows),cancelled=bool(cancel()) or len(rows)<len(groups),workers=workers,parallel=mode,
-                   song_seconds_by_stage=stage)
+        for key,value in (row.get('timing') or {}).items():stages[key]=round(stages.get(key,0)+value,3)
+    metrics.update(inspection_seconds=round(time.perf_counter()-started,3),
+                   songs=len(rows),folders=total,inspected=len(rows),
+                   cancelled=bool(cancel()) or interrupted or len(rows)<total,
+                   workers=workers,parallel=mode,
+                   process_completed_before_fallback=completed_in_process if fallback else 0,
+                   song_seconds_by_stage=stages)
+    if diagnostics:
+        diagnostics.log(f'SCAN_RETURN completed={len(rows)}/{total} cancelled={metrics["cancelled"]} '
+                        f'parallel={mode} fallback={fallback!r}')
     return rows
 
 

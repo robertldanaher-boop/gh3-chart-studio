@@ -1,3 +1,13 @@
+# 0.18.36 — Responsive cancellation and bounded multi-core scans
+
+- Process inspection now submits only 2×worker-count song tasks at once rather than queuing all 1,561. This reduces pending memory and stops new submissions immediately on cancellation.
+- The coordinator polls every 200 ms for cancel requests instead of waiting indefinitely on a single future. On cancel, terminates active subprocesses with a bounded join/kill sequence, writes worker termination diagnostics and returns completed songs in original order.
+- Large-pack process-pool failure returns a clearly marked partial scan, retaining completed rows and diagnostics; it no longer automatically restarts all unfinished work in threads that Windows cannot safely terminate. Small collections still have thread fallback.
+- Thread scanning uses completion-order progress and bounded submission; requests stop without blocking the GUI on ThreadPoolExecutor.__exit__. Native threads cannot be forcibly terminated and therefore remain a limitation for small-pool scans.
+- Closing the app while a scan is active requests cancellation and automatically closes the window after the QThread exits, avoiding the previous repeated-close behavior and Qt's fatal live-thread destruction.
+- Added regression tests for 1,561-song bounded queues and cancellation, simulated large-pool failure, and close requests during active jobs.
+- Does not guarantee recovery from a native decoder that never returns. Verify Windows CI and real large-pack test.
+
 # 0.18.35 — Live collection scan diagnostics
 
 - New scan_diagnostics.log saved in %LOCALAPPDATA%/GH3ChartStudio on Windows. Logs every completed song, timestamps, worker PIDs, active worker START/END events, scanning stages, fallbacks, exceptions, and GUI render completion.

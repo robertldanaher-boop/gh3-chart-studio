@@ -146,12 +146,13 @@ def test_stuck_process_worker_is_terminated_then_falls_back(tmp_path,monkeypatch
     monkeypatch.setattr(concurrent.futures,'ProcessPoolExecutor',StalledPool)
     # No completion at all: watchdog reports timeout, no unbounded blocking.
     monkeypatch.setattr(concurrent.futures,'wait',lambda *args,**kwargs:(set(),set(args[0])))
+    monkeypatch.setattr(cleaner,'PROCESS_STALL_SECONDS',0.01)
     metrics={}
     expected=inspect_groups(discover_charts(root),processes=False,workers=2)
     actual=inspect_groups(discover_charts(root),processes=True,workers=2,scan_metrics=metrics)
     assert comparable(actual)==comparable(expected)
     assert worker.terminated and pools[0].calls==[(False,True)]
-    assert metrics['parallel']=='threads' and 'within 45 seconds' in metrics['process_fallback']
+    assert metrics['parallel']=='threads' and 'No processes inspection finished' in metrics['process_fallback']
 
 
 def test_process_fallback_preserves_completed_rows(tmp_path,monkeypatch):
@@ -180,6 +181,7 @@ def test_process_fallback_preserves_completed_rows(tmp_path,monkeypatch):
         return set(),set(futures)
     monkeypatch.setattr(concurrent.futures,'ProcessPoolExecutor',FakePool)
     monkeypatch.setattr(concurrent.futures,'wait',fake_wait)
+    monkeypatch.setattr(cleaner,'PROCESS_STALL_SECONDS',0.01)
     original=cleaner._inspect_group
     def tracked(item,options,cache):
         seen.append(item[0])
@@ -210,3 +212,62 @@ def test_hash_cache_grouping_preserves_nested_folder_semantics(tmp_path):
     assert distributed[1]=={key_nested:value}
     assert distributed[2]=={key_sibling:value}
     assert cleaner._cache_entries_for(one,cache)==distributed[0]
+
+
+def test_large_scan_cancel_stops_queuing_and_terminates_workers(tmp_path,monkeypatch):
+    """A 1,561-song scan must not enqueue 1,561 songs or wait on close."""
+    groups=[(tmp_path/f'Song {i}',[]) for i in range(1561)]
+    submitted=[]
+    pools=[]
+    class Future:
+        def result(self):return ({'path':'mock','timing':{}}, {})
+        def cancel(self):pass
+    class Worker:
+        pid=2468
+        def __init__(self):self.terminated=False
+        def terminate(self):self.terminated=True
+        def join(self,timeout):pass
+        def is_alive(self):return False
+    class Pool:
+        def __init__(self,**kwargs):
+            self._processes={1:Worker()};self.shutdowns=[];pools.append(self)
+        def submit(self,*args):
+            submitted.append(args)
+            return Future()
+        def shutdown(self,**kwargs):self.shutdowns.append(kwargs)
+    stopped=[False]
+    def fake_wait(pending,timeout,return_when):
+        assert timeout<=cleaner.SCAN_POLL_SECONDS
+        stopped[0]=True
+        return set(),set(pending)
+    monkeypatch.setattr(concurrent.futures,'ProcessPoolExecutor',Pool)
+    monkeypatch.setattr(concurrent.futures,'wait',fake_wait)
+    metrics={}
+    rows=inspect_groups(groups,cancel=lambda:stopped[0],processes=True,workers=4,scan_metrics=metrics)
+    assert not rows and metrics['cancelled']
+    assert len(submitted)==8  # two bounded slots per worker
+    assert pools[0].shutdowns==[{'wait':False,'cancel_futures':True}]
+    assert pools[0]._processes[1].terminated
+
+
+def test_broken_large_pool_returns_partial_instead_of_uncancellable_threads(tmp_path,monkeypatch):
+    from concurrent.futures.process import BrokenProcessPool
+    groups=[(tmp_path/f'Song {i}',[]) for i in range(40)]
+    class FailedFuture:
+        def result(self):raise BrokenProcessPool('worker died')
+        def cancel(self):pass
+    class Pool:
+        _processes={}
+        def __init__(self,**kwargs):pass
+        def submit(self,*args):return FailedFuture()
+        def shutdown(self,**kwargs):pass
+    monkeypatch.setattr(concurrent.futures,'ProcessPoolExecutor',Pool)
+    monkeypatch.setattr(concurrent.futures,'wait',
+                        lambda pending,**kwargs:({next(iter(pending))},set()))
+    monkeypatch.setattr(cleaner,'_inspect_group',
+                        lambda *args:(_ for _ in ()).throw(AssertionError('unsafe large thread retry')))
+    metrics={}
+    rows=inspect_groups(groups,processes=True,workers=2,scan_metrics=metrics)
+    assert rows==[] and metrics['cancelled']
+    assert 'incomplete_reason' in metrics
+    assert metrics['parallel']=='processes'

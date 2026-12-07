@@ -57,7 +57,7 @@ class Window(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setAttribute(Qt.WA_DeleteOnClose,True)
-        self.song=None; self.converted=None; self.report=None; self.path=None; self.worker=None
+        self.song=None; self.converted=None; self.report=None; self.path=None; self.worker=None; self.close_after_cancel=False
         self.variants={};self.goal=None;self.last_export_path=None
         apply_style(self)
         self.setWindowTitle(f'GH3 Chart Studio {__version__} — Wii chart workshop')
@@ -306,6 +306,11 @@ class Window(QMainWindow):
         error_text=self.adapt.next_step.text()
         self.update_buttons()
         if error_text.startswith('Needs attention:'):self.adapt.next_step.setText(error_text)
+        if self.close_after_cancel:
+            self.close_after_cancel=False
+            # The worker has finished before closing the QMainWindow. Avoid
+            # destroying a live QThread and triggering a Qt fatal error.
+            QTimer.singleShot(0,self.close)
     def start_from_audio(self):
         self.start_guided('audio')
     def review_cleanup(self):
@@ -495,7 +500,10 @@ class Window(QMainWindow):
         self.open_path(paths[0]); event.acceptProposedAction()
     def closeEvent(self,event):
         if self.busy():
-            self.cancel(); self.log_line('Wait for the current operation to finish before closing.'); event.ignore()
+            self.close_after_cancel=True
+            self.cancel()
+            self.log_line('Close requested: cancelling active work; window will close after worker shutdown.')
+            event.ignore()
         else:
             self.playback.shutdown()
             if getattr(self,'update_checker',None) is not None:self.update_checker.shutdown()
