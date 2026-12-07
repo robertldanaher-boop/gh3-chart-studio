@@ -1,3 +1,13 @@
+# v0.19.2 — One live console and explicit log export
+
+- Replaces the separate external View Scan Log action with a **Live Console** in the main footer. The modeless console stays available during scans, worker stalls, cancellation, and after results return.
+- The console follows the durable disk-backed scan log every 600ms without blocking the scanner. Default view focuses on progress, warnings, timeouts, restarts, errors and scan results; **Show detailed worker events** reveals full stage messages and Python stack snapshots.
+- **Export Log…** opens a Save As dialog so the user chooses the filename and destination. It copies the full persistent diagnostic log, including earlier scan attempts, exactly as recorded. Export does not depend on the scanner finishing.
+- Consolidates UI labels: advanced chart converter no longer duplicates scan logging with a separate Save Diagnostic Log button; existing non-scan Application Log remains distinct. The results-folder button now says **Open exported results**.
+- Tests cover console log streaming, filtering, Save As export, missing files, and access while a scan is busy.
+- December 7, 2026 reduced-size scan (254 folders, 151 restored from checkpoints) shows repeated 30- and 60-second STAGE_SLOW events in **restore-hopo**, especially full-album charts. HOPO's natural state analysis calls song.seconds and scans signatures per note group, creating a likely superlinear scaling issue. This release improves visibility rather than changing the HOPO algorithm.
+- Log history can be large; the console limits on-screen text to keep the interface responsive while Export Log preserves everything.
+
 # v0.19.1 — Stage-level stall diagnostics
 
 - Instrumented both process workers and small-collection thread workers, so testing one problematic full-album folder also produces detailed traces. The persistent scan log now records worker-side STAGE_START/STAGE_END for chart parsing, audio discovery/header reading, source hashing, meter/synchronization, difficulty conversion/cleanup, HOPO handling and dense-note reduction.

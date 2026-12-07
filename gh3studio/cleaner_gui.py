@@ -113,7 +113,7 @@ class CleanerPanel(QWidget):
         self.approve=QCheckBox('Apply the reviewed conversion and repairs' if four_fret else 'Apply the cleanup changes I reviewed');self.approve.setToolTip('All guitar difficulties are cleaned. Check the selected-song details for sustain repairs and removed markers.');outer.addWidget(self.approve)
         self.status=QLabel('Step 1 · Choose a folder. Charts, audio and metadata are matched inside each song folder.');self.status.setWordWrap(True);self.status.setObjectName('nextStep');outer.addWidget(self.status)
         row=QHBoxLayout();outer.addLayout(row)
-        self.open_output=QPushButton('Open results / logs');self.open_output.clicked.connect(self.open_folder);row.addWidget(self.open_output)
+        self.open_output=QPushButton('Open exported results');self.open_output.clicked.connect(self.open_folder);row.addWidget(self.open_output)
         self.retry_scan=QPushButton('Resume / Retry Failed Songs')
         self.retry_scan.setToolTip('Reuse saved successful inspections and recheck unfinished or failed song folders. Originals are unchanged.')
         self.retry_scan.clicked.connect(self.resume_scan)
@@ -374,18 +374,18 @@ class CleanerPanel(QWidget):
             total=self.scan_metrics.get('folders',0)
             reason=self.scan_metrics.get('incomplete_reason') or self.scan_metrics.get('process_fallback')
             if reason:
-                self.owner.log_line('SCAN INTERRUPTED: '+str(reason)+' — use View Scan Log for details.')
+                self.owner.log_line('SCAN INTERRUPTED: '+str(reason)+' — use Live Console for details.')
             self.status.setText(
                 (f'Scan cancelled or incomplete: {len(rows)} of {total} song folders checked; those are listed. '
                  + ('Reason: '+str(reason)+'. ' if reason else '')
-                 + 'View Scan Log for details. Choose the folder again to scan everything.')
-                if total else 'Scan cancelled before any songs were checked. View Scan Log for details.')
+                 + 'Live Console for details. Choose the folder again to scan everything.')
+                if total else 'Scan cancelled before any songs were checked. Live Console for details.')
             return
         if problems:
             self.status.setText(f'{len(rows)} of {self.scan_metrics.get("folders",len(rows))} song folders accounted for; '
                                 f'{problems} worker failures need review. '
                                 f'{self.scan_metrics.get("checkpoint_reused",0)} unchanged songs restored from checkpoints. '
-                                'Use Resume / Retry Failed Songs to recheck failures. View Scan Log for details.')
+                                'Use Resume / Retry Failed Songs to recheck failures. Live Console for details.')
             return
         if not rows:
             self.status.setText('No .chart or .mid files found under '+('these folders' if sources>1 else 'this folder')+', including subfolders. '

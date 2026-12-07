@@ -1,5 +1,5 @@
 # GH3 Chart Studio — HANDOFF FOR ANY CODING AGENT
-Updated December 4, 2026 · v0.19.1 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
+Updated December 4, 2026 · v0.19.2 · review branch `fix/reviewed-sysex-odd-meter-cleanup`
 
 ## Quick start
 - Repo: https://github.com/robertldanaher-boop/gh3-chart-studio
@@ -55,6 +55,9 @@ Following repeated 693/1561 stall, this milestone adds `gh3studio/scan_checkpoin
 
 ## v0.19.1 — Worker-side stage diagnosis (December 7, 2026)
 Worker process now wraps each song with `SongTrace` (new `gh3studio/scan_stage_trace.py`). It writes source file sizes, Windows working-set RAM, stage durations, watchdog warnings, and Python thread stack snapshots directly into the current scan log at 30s/60s if parsing/native audio processing blocks. `inspect_chart` instruments parse, discover audio, read soundfile header, hash, meter, sync, difficulty conversion, cleanup and HOPO. `WORKER_RESULT_PREPARED` and `WORKER_RESULT_RECEIVED` distinguish CPU work from inter-process result delivery. User should scan suspect All Shall Perish full-album folder individually and provide the end of the log. No gameplay behavior changed. Verify CI. 
+
+## v0.19.2 — Live Console and full-log Save As (December 7, 2026)
+Added `gh3studio/scan_console.py`: single modeless console with 600ms incremental log tailing, activity-first filtering, optional detailed worker events and **Export Log…** save dialog. Main footer now says Live Console, and opens the same window during busy/hung/after scans. Removed redundant chart-converter Save diagnostic log button (the separate Application Log remains in advanced utilities). Updated labels/tests. Log of reduced 254-folder scan confirms multiple `restore-hopo` stages at 60s across full albums, so next engine milestone should optimize `gh3studio/hopo.py:natural_states` instead of raising timeouts. Tests and CI must pass before installation.
 
 ## Remaining work and quality gates
 - v0.18.24 Windows CI https://github.com/robertldanaher-boop/gh3-chart-studio/actions/runs/47426662301 passed (437 tests) and produced `GH3ChartStudio-Python-0.18.24`. v0.18.25 passed Windows CI run 47427988450 (439 tests). v0.18.26 passed Windows CI run 47430187536 (446 tests). v0.18.27 passed Windows CI run 47436075688 (453 tests). v0.18.28 passed Windows CI run 47438486072 (460 tests) after test fixes (test_cleaner_bulk_selection_and_visible_start now uses distinct songs, since identical fixtures are duplicates). v0.18.29 passed run 47439293090. Link only a `GH3ChartStudio-Python-0.18.30` artifact from a successful run of the branch head. Check the **new** Windows CI status before claiming success.

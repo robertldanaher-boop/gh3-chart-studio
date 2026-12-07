@@ -118,7 +118,6 @@ class Window(QMainWindow):
         row.addWidget(self.view_choice); layout.addLayout(row)
         split=QSplitter(Qt.Vertical); self.preview=Preview(); split.addWidget(self.preview)
         self.log=QTextEdit(); self.log.setReadOnly(True); split.addWidget(self.log); layout.addWidget(split,1)
-        save_log=QPushButton('Save diagnostic log…'); save_log.clicked.connect(self.save_diagnostics); layout.addWidget(save_log)
         self.log_line('Ready. Structural checks do not certify TheGHOST or in-game compatibility.')
         self.library=LibraryPanel(self); self.tabs.addTab(self.library,'Pattern Library')
         self.playback=PlaybackPanel(self)
@@ -143,13 +142,14 @@ class Window(QMainWindow):
         footer=QHBoxLayout();footer.addWidget(self.progress,1)
         self.footer_cancel=QPushButton('Cancel');self.footer_cancel.setToolTip('Stop the current operation. Finished songs are kept; nothing already exported is removed.')
         self.footer_cancel.clicked.connect(self.cancel);self.footer_cancel.hide();footer.addWidget(self.footer_cancel)
-        self.view_scan_log=QPushButton('View Scan Log')
-        self.view_scan_log.setToolTip('Open the live diagnostic log, including worker starts, timeouts, and cancellations. Available while scanning or after an error.')
+        self.view_scan_log=QPushButton('Live Console')
+        self.view_scan_log.setToolTip('See live scan activity, warnings and errors. Export the complete log using Save As. Available while scanning or stalled.')
         self.view_scan_log.clicked.connect(self.open_scan_log)
         footer.addWidget(self.view_scan_log)
         shell_layout.addLayout(footer)
         self.operation_started=None;self.operation_name='';self.operation_count=None
         self.last_progress_at=None;self.scan_stall_notified=False;self.scan_log_available=False
+        self.scan_console=None
         self.clock=QTimer(self);self.clock.setInterval(1000);self.clock.timeout.connect(self.refresh_operation_clock);self.clock.start()
         for button in (self.convert_button,self.export_button,self.audio.draft_button,self.audio.export_button,self.playback.orange_button):primary(button)
         self.update_buttons()
@@ -199,8 +199,8 @@ class Window(QMainWindow):
         if is_collection_scan and self.operation_count and idle>=45:
             if not self.scan_stall_notified:
                 self.scan_stall_notified=True
-                self.log_line(f'WARNING: no scan progress for {int(idle)} seconds. Select View Scan Log.')
-            self.operation_label.setText(f'Scan appears stalled ({int(idle)}s without progress){count} — View Scan Log')
+                self.log_line(f'WARNING: no scan progress for {int(idle)} seconds. Open Live Console.')
+            self.operation_label.setText(f'Scan appears stalled ({int(idle)}s without progress){count} — Live Console')
             return
         self.operation_label.setText(f'{self.operation_name} · {seconds//60:02d}:{seconds%60:02d} elapsed{count}')
     def start_guided(self,goal,path=None):
@@ -311,7 +311,7 @@ class Window(QMainWindow):
     def job_failed(self,error):
         self.log_line('ERROR — '+error)
         if getattr(self,'operation_name','').startswith(('Scanning ','Checking songs ')):
-            self.log_line('Collection scan failure: choose View Scan Log in the footer for the recorded worker activity.')
+            self.log_line('Collection scan failure: open Live Console for worker activity and Export Log.')
             self.scan_stall_notified=True
         if hasattr(self,'adapt') and self.adapt.mode.currentIndex()==1:self.adapt.bulk.status.setText('Operation failed: '+error)
         self.operation_label.setText('Could not complete: '+error)
@@ -466,7 +466,7 @@ class Window(QMainWindow):
         if self.worker and self.cancellable:
             self.worker.requestInterruption(); self.log_line('Cancellation requested…')
             if getattr(self,'operation_name','').startswith(('Scanning ','Checking songs ')):
-                self.log_line('View Scan Log remains available during cancellation.')
+                self.log_line('Live Console remains available during cancellation.')
             self.operation_label.setText('Cancelling… finishing the song in progress')
             if hasattr(self,'footer_cancel'):self.footer_cancel.setEnabled(False);self.footer_cancel.setText('Cancelling…')
     def save_config(self):
@@ -496,15 +496,15 @@ class Window(QMainWindow):
                 for name,attr in [('Density','density'),('Chords','chords'),('Movement','movement')]: self.sliders[name].setValue(getattr(settings,attr))
             except Exception as e: self.job_failed(str(e))
     def open_scan_log(self):
-        """Open the durable scan log, including while a worker is blocked."""
-        from .scan_diagnostics import log_path
-        path=Path(log_path())
-        if path.is_file():
-            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
-                QMessageBox.warning(self,'Scan log',f'Could not open the log automatically.\\n\\n{path}')
+        """Use one modeless live console, available during and after worker hangs."""
+        from .scan_console import ScanConsole
+        if self.scan_console is None:
+            self.scan_console=ScanConsole(self)
         else:
-            QMessageBox.information(self,'Scan log not created yet',
-                f'No collection diagnostic log exists yet. Start a collection scan first.\\n\\nExpected location:\\n{path}')
+            self.scan_console.reload()
+        self.scan_console.show()
+        self.scan_console.raise_()
+        self.scan_console.activateWindow()
 
     def save_diagnostics(self):
         path,_=QFileDialog.getSaveFileName(self,'Save diagnostic log','gh3-studio.log','Log (*.log)')
