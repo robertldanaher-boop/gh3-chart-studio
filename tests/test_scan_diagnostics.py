@@ -58,3 +58,18 @@ def test_stage_exception_is_logged(tmp_path):
             with scan_stage('inspect-audio'):
                 raise ValueError('bad header')
     assert 'STAGE_ERROR' in log.read_text(encoding='utf-8')
+
+
+def test_single_song_thread_scan_records_internal_stages(tmp_path):
+    from gh3studio.cleaner import discover_charts,inspect_groups
+    from test_cleaner import fixture
+    folder=tmp_path/'Artist - Chart'
+    fixture(folder,metadata={'Name':'Chart','Artist':'Artist'})
+    log=tmp_path/'thread_scan.log'
+    with ScanDiagnostics(log,interval=3600) as diagnostics:
+        rows=inspect_groups(discover_charts(tmp_path),processes=False,workers=1,diagnostics=diagnostics)
+    assert len(rows)==1
+    text=log.read_text(encoding='utf-8')
+    assert 'THREAD_START' in text and 'SONG_TRACE_START' in text
+    assert 'STAGE_START' in text and 'parse-chart' in text
+    assert 'hash-file' in text and 'SONG_TRACE_END' in text

@@ -640,7 +640,12 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                         def one(idx=index):
                             if cancel():return None
                             if diagnostics:diagnostics.log(f'THREAD_START folder={str(groups[idx][0])!r}')
-                            try:return _inspect_group(groups[idx],inspect_options,fingerprint_cache)
+                            try:
+                                if diagnostics:
+                                    from .scan_stage_trace import SongTrace
+                                    with SongTrace(diagnostics.path,groups[idx][0]):
+                                        return _inspect_group(groups[idx],inspect_options,fingerprint_cache)
+                                return _inspect_group(groups[idx],inspect_options,fingerprint_cache)
                             finally:
                                 if diagnostics:diagnostics.log(f'THREAD_END folder={str(groups[idx][0])!r}')
                         future=pool.submit(one)

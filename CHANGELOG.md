@@ -1,6 +1,6 @@
 # v0.19.1 — Stage-level stall diagnostics
 
-- Instrumented each individual process-worker song inspection. The persistent scan log now records worker-side STAGE_START/STAGE_END for chart parsing, audio discovery/header reading, source hashing, meter/synchronization, difficulty conversion/cleanup, HOPO handling and dense-note reduction.
+- Instrumented both process workers and small-collection thread workers, so testing one problematic full-album folder also produces detailed traces. The persistent scan log now records worker-side STAGE_START/STAGE_END for chart parsing, audio discovery/header reading, source hashing, meter/synchronization, difficulty conversion/cleanup, HOPO handling and dense-note reduction.
 - Stage entries include source file path and size (bytes), elapsed durations, worker PID and current process memory (Windows working set; other platforms best effort).
 - An independent per-worker watchdog emits STAGE_SLOW warnings and full Python thread stack snapshots at 30s and 60s during a stage, then continuing heartbeats on prolonged stalls; traces remain available even if the parent terminates a blocked worker.
 - Logs WORKER_RESULT_PREPARED before multiprocessing result transmission and WORKER_RESULT_RECEIVED in the parent, for separating heavy work from inter-process result delivery. SONG_QUEUED records pre-worker submission time. They are not yet exact queue-start timestamps.
