@@ -1,6 +1,6 @@
-# GH3 Chart Studio 0.19.6.dev3 (review branch) — Wii chart workshop
+# GH3 Chart Studio 0.19.7.dev1 (review branch) — Wii chart workshop
 
-**Reconciliation candidate:** Includes optimized HOPO and sustain processing, automatic legacy text decoding, experimental time-signature A/B export, and latest-scan log export. The dev1 application tests passed (512 full-suite and 30 venv tests); dev2 corrects the installer version metadata. Dev2 compiled successfully; dev3 corrects the trailing-space metadata comparison. Full dev3 CI and official ZIP validation are pending. See AGENT_HANDOFF.md before testing or development.
+**Collection efficiency candidate (stage 1):** Compatibility options target only affected songs, and Keep original audio updates existing audio plans without source rereads. Full Windows CI for this candidate is pending. See AGENT_HANDOFF.md for remaining shared collection engine work.
 
 **Streamlined workspace:** Home → Prepare my songs. Choose chart or folder from one toolbar, review, then export. Clean only is the secondary option when you want to retain existing difficulty choices. [Windows steps](docs/M13_RELEASE.md).
 

@@ -4,11 +4,29 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices,QColor,QBrush
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,QTableWidgetItem,QTextEdit,QCheckBox,QFileDialog,QDialog,QFormLayout,QLineEdit,QDialogButtonBox,QScrollArea,QSplitter,QHeaderView,QComboBox,QTabWidget,QSizePolicy)
-from .cleaner import scan_charts,discover_charts,inspect_groups,inspect_chart,export_cleaned,normalize_source_roots,mark_duplicates,export_destinations,audio_plan
+from .cleaner import scan_charts,discover_charts,inspect_groups,inspect_chart,export_cleaned,normalize_source_roots,mark_duplicates,export_destinations,audio_plan,planned_song_info_changes
 from .model import ChartError
 from .song_identity import FIELDS
 from .appearance import primary
 from .scan_diagnostics import ScanDiagnostics
+
+
+# Errors and planned repairs are both needed: unchecking a previously
+# approved option must restore the original blocked result as well.
+def compatibility_affected(row, option):
+    error_tests={
+        'strip_guitar_sysex':lambda e:'Guitar SysEx mechanics' in e,
+        'neutralize_odd_meters':lambda e:'Time signature' in e and 'x/4 equivalent' in e,
+        'reduce_dense':lambda e:'GH3 Wii fret gems over 3500' in e,
+    }
+    actions={
+        'strip_guitar_sysex':'remove unsupported guitar MIDI SysEx',
+        'neutralize_odd_meters':'neutralize unsupported meter to 4/4',
+        'reduce_dense':'reduce high-density GH3 Wii track',
+    }
+    return (any(error_tests[option](str(e)) for e in row.get('errors',[]))
+            or any(change.get('action')==actions[option] for change in row.get('changes',[]))
+            or (option=='neutralize_odd_meters' and bool(row.get('meter_test'))))
 
 
 class CleanerPanel(QWidget):
@@ -21,6 +39,7 @@ class CleanerPanel(QWidget):
             from .persistent_fingerprints import default_cache
             owner.collection_session={'hashes':default_cache(),'discoveries':{}}
         self.session=owner.collection_session;self.fingerprint_cache=self.session['hashes']
+        self._compatibility_pending=None
         from .workspace import StepStrip,heading
         outer=QVBoxLayout(self);outer.setContentsMargins(18,14,18,14);outer.setSpacing(8)
         self.workflow_heading=heading(
@@ -47,15 +66,15 @@ class CleanerPanel(QWidget):
             content.addWidget(self.bulk_source_hint);content.addWidget(self.bulk_source);content.addWidget(self.bulk_sustains)
         self.sysex_cleanup=QCheckBox('Allow reviewed MIDI SysEx removal')
         self.sysex_cleanup.setToolTip('Opt in to remove unsupported guitar SysEx messages in MIDI input. Note timing is retained, but special gameplay mechanics may be lost.')
-        self.sysex_cleanup.toggled.connect(self.refresh_compatibility)
+        self.sysex_cleanup.toggled.connect(lambda checked:self.refresh_compatibility('strip_guitar_sysex',self.sysex_cleanup,checked))
         content.addWidget(self.sysex_cleanup)
         self.odd_meter_cleanup=QCheckBox('Allow reviewed odd-meter conversion to 4/4')
         self.odd_meter_cleanup.setToolTip('Opt in to replace otherwise unsupported meters such as 7/8 with 4/4. Note ticks and BPM are preserved, but bar grouping and meter-dependent gameplay may change.')
-        self.odd_meter_cleanup.toggled.connect(self.refresh_compatibility)
+        self.odd_meter_cleanup.toggled.connect(lambda checked:self.refresh_compatibility('neutralize_odd_meters',self.odd_meter_cleanup,checked))
         content.addWidget(self.odd_meter_cleanup)
         self.dense_cleanup=QCheckBox('Allow reviewed high-note-count Wii test conversion')
         self.dense_cleanup.setToolTip('Opt in to lower over-3500-gem difficulties to 3400 for a separate test. This alters gameplay note patterns; original files stay unchanged.')
-        self.dense_cleanup.toggled.connect(self.refresh_compatibility)
+        self.dense_cleanup.toggled.connect(lambda checked:self.refresh_compatibility('reduce_dense',self.dense_cleanup,checked))
         content.addWidget(self.dense_cleanup)
         self.keep_audio=QCheckBox('Keep original song audio when possible (faster, no quality loss)')
         self.keep_audio.setChecked(True)
@@ -149,30 +168,52 @@ class CleanerPanel(QWidget):
         self.reinspect([(i,row) for i,row in enumerate(self.rows)],'Re-checking all songs for the new Prepare settings (no folder search; unchanged files are not re-read for hashing)…',
                        'Updated {updated} songs for the new Prepare settings without rescanning the folder: {ready} ready, {remaining} blocked.',fresh=True)
     def refresh_audio_plan(self,*args):
-        """Keep-audio changed: update the listed song-info (tag) edits for every song."""
+        """Update audio-tag review from existing headers; never inspect files."""
         if not self.root or not self.rows or self.owner.busy():return
-        self.reinspect([(i,row) for i,row in enumerate(self.rows)],'Updating planned audio changes for all songs (no folder search)…',
-                       'Updated planned audio changes for {updated} songs without rescanning.',fresh=True)
-    def refresh_compatibility(self,*args):
-        """Re-evaluate only charts affected by a changed compatibility option.
+        self.approve.setChecked(False)
+        self.skip_button.hide()
+        actions={'remove empty audio tag','set audio tag from song details'}
+        keep_audio=self.keep_audio.isChecked()
+        for row in self.rows:
+            # Preserve non-audio song-info edits and all chart/compatibility data.
+            changes=row['changes']
+            positions=[i for i,change in enumerate(changes) if change.get('action') in actions]
+            insertion=positions[0] if positions else len(changes)
+            remaining=[change for change in changes if change.get('action') not in actions]
+            remaining[insertion:insertion]=planned_song_info_changes(row,row['metadata'],keep_audio)
+            row['changes']=remaining
+        self.render_song_info()
+        self.show_details()
+        self.status.setText(f'Updated audio plans for {len(self.rows)} songs from existing inspection results; no files reread.')
 
-        Do not walk the folder tree again or discard the current queue, reviewed
-        metadata, export destination, and selection when changing a checkbox.
-        """
-        if not self.root or not self.rows or self.owner.busy():return
-        actions={'remove unsupported guitar MIDI SysEx','neutralize unsupported meter to 4/4','reduce high-density GH3 Wii track'}
-        def affected(row):
-            return (any('Guitar SysEx mechanics' in str(e) or
-                        ('Time signature' in str(e) and 'x/4 equivalent' in str(e)) or 'GH3 Wii fret gems over 3500' in str(e)
-                        for e in row.get('errors',[]))
-                    or any(c.get('action') in actions for c in row.get('changes',[])))
-        targets=[(i,row) for i,row in enumerate(self.rows) if affected(row)]
+    def _rollback_compatibility(self):
+        """Do not leave approved repairs enabled in rows after a cancelled/failed toggle."""
+        if self._compatibility_pending is None:return
+        widget,previous=self._compatibility_pending
+        self._compatibility_pending=None
+        blocked=widget.blockSignals(True)
+        try:widget.setChecked(previous)
+        finally:widget.blockSignals(blocked)
+        self.approve.setChecked(False)
+
+    def refresh_compatibility(self,option,widget,checked):
+        """Recheck only the charts affected by this particular checkbox."""
+        if not self.root or not self.rows:return
+        if self.owner.busy():
+            blocked=widget.blockSignals(True)
+            try:widget.setChecked(not checked)
+            finally:widget.blockSignals(blocked)
+            return
+        self.approve.setChecked(False)
+        self.skip_button.hide()
+        targets=[(i,row) for i,row in enumerate(self.rows) if compatibility_affected(row,option)]
         if not targets:
             self.status.setText('Compatibility options updated. No affected charts need rechecking.');return
+        self._compatibility_pending=(widget,not checked)
         self.reinspect(targets,f'Rechecking {len(targets)} affected songs only; other scan results remain unchanged.',
                        'Updated {updated} affected songs without rescanning the collection: {cleared} newly ready, {remaining} still blocked. Review changes and approve before export.',
-                       check_repaired=True)
-    def reinspect(self,targets,start_message,done_message,check_repaired=False,fresh=False):
+                       check_repaired=True,fresh=True,atomic_compatibility=True)
+    def reinspect(self,targets,start_message,done_message,check_repaired=False,fresh=False,atomic_compatibility=False):
         """Re-run inspection for [(index,row)] with current options; update rows in place.
 
         fresh=True re-detects song details and audio like a new scan, keeping only what
@@ -182,7 +223,8 @@ class CleanerPanel(QWidget):
         options=self.inspection_options()
         self.approve.setChecked(False)
         self.status.setText(start_message)
-        targets=[(i,row) for i,row in targets if Path(row['path']).is_file()]  # multi-chart folders keep their row
+        if not atomic_compatibility:
+            targets=[(i,row) for i,row in targets if Path(row['path']).is_file()]  # multi-chart folders keep their row
         def work(cancel):
             updated=[]
             for index,row in targets:
@@ -203,6 +245,10 @@ class CleanerPanel(QWidget):
                 updated.append((index,refreshed))
             return updated
         def ready(updated):
+            if atomic_compatibility and len(updated)!=len(targets):
+                self._rollback_compatibility()
+                self.status.setText('Compatibility change cancelled; previous option and review results retained.')
+                return
             was_blocked={i:bool(row.get('errors')) for i,row in targets}
             self.update_rows(updated)
             # Songs previously blocked were unchecked; include newly repaired ones
@@ -217,6 +263,7 @@ class CleanerPanel(QWidget):
             message=done_message.format(updated=len(updated),cleared=cleared,remaining=remaining,ready=sum(not r['errors'] for _,r in updated))
             if len(updated)<len(targets):message=f'Cancelled after {len(updated)} of {len(targets)} songs; the rest keep their previous results. '+message
             self.status.setText(message)
+            if atomic_compatibility:self._compatibility_pending=None
         self.owner.run_job('Re-checking songs…',work,ready,True)
 
     def filter_rows(self,*args):
@@ -712,4 +759,6 @@ class CleanerPanel(QWidget):
         self.export_button.setEnabled(not busy and bool(self.rows))
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)
-        if not busy:self.show_details()
+        if not busy:
+            self._rollback_compatibility()  # failed worker never delivered a complete result
+            self.show_details()

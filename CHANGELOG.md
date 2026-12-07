@@ -1,3 +1,10 @@
+# v0.19.7.dev1 — Targeted collection option updates (stage 1)
+
+- Baseline v0.19.6.dev3 passed Windows CI run 47922281853 (512 full-suite tests, 30 additional venv multi-core tests, installer and ZIP). Bob reports successful installation and Clean Only scan; workspace switches and checkboxes still appear to rescan.
+- Each compatibility checkbox now selects only rows with its own blocker or prior repair, including disabling the option. A cancelled compatibility recheck discards partial results and restores the previous checkbox. Automatic metadata/audio discovery remains automatic on these targeted rechecks; explicit manual choices and synchronization reviews remain intact.
+- Keep original audio updates tag plans from already-inspected metadata/audio headers without chart/audio reads, preserves chart objects and selection, and clears approval. Source verification before export remains unchanged.
+- Add operation-count GUI regressions for zero inspection on audio toggles, unrelated compatibility options, affected-only meter rechecks, and cancellation rollback. Windows CI pending; no local runtime test claim. Shared raw-source cache, workspace conversion-only processing, batched settings and shared manual edits remain stage 2/3 work. No merge or release without explicit approval.
+
 # v0.19.6.dev3 — Normalize installer version resource padding
 
 - Windows run 47920784597 for dev2 passed 512 full-suite tests, 30 venv tests, source ZIP packaging/upload and Inno Setup compilation. Numeric EXE version verification passed. The sole failure was textual ProductVersion containing trailing ASCII spaces added by the compiled resource.

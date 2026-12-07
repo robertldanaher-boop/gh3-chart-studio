@@ -1,7 +1,14 @@
-Active agent: none (ChatGPT packaging correction submitted for CI); last fully successful Windows CI: v0.19.1 (run 47865448522); dev2 application tests and compilation passed (run 47920784597), textual metadata padding check failed.
-Updated December 7, 2026 · v0.19.6.dev3 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (ChatGPT stage 1 submitted for CI); last fully successful Windows CI: v0.19.6.dev3 (run 47922281853).
+Updated December 7, 2026 · v0.19.7.dev1 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.7.dev1 — Targeted collection option updates (stage 1)
+
+- Baseline v0.19.6.dev3 passed Windows CI run 47922281853 (512 full-suite tests, 30 additional venv multi-core tests, installer and ZIP). Bob reports successful installation and Clean Only scan; workspace switches and checkboxes still appear to rescan.
+- Each compatibility checkbox now selects only rows with its own blocker or prior repair, including disabling the option. A cancelled compatibility recheck discards partial results and restores the previous checkbox. Automatic metadata/audio discovery remains automatic on these targeted rechecks; explicit manual choices and synchronization reviews remain intact.
+- Keep original audio updates tag plans from already-inspected metadata/audio headers without chart/audio reads, preserves chart objects and selection, and clears approval. Source verification before export remains unchanged.
+- Add operation-count GUI regressions for zero inspection on audio toggles, unrelated compatibility options, affected-only meter rechecks, and cancellation rollback. Windows CI pending; no local runtime test claim. Shared raw-source cache, workspace conversion-only processing, batched settings and shared manual edits remain stage 2/3 work. No merge or release without explicit approval.
 
 # v0.19.6.dev3 — Normalize installer version resource padding
 
