@@ -1,7 +1,14 @@
-Active agent: none (ChatGPT stage 2 candidate submitted for CI); last fully successful Windows CI: v0.19.7.dev1 (run 47928057075).
-Updated December 8, 2026 · v0.19.7.dev2 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (ChatGPT memory optimization submitted for CI); last fully successful Windows CI: v0.19.7.dev2 (run 48086900694).
+Updated December 8, 2026 · v0.19.7.dev3 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.7.dev3 — Reduce chart-copy memory duplication
+
+- v0.19.7.dev2 passed Windows run 48086900694: 518 full-suite tests and 30 additional venv tests; source ZIP artifact 16181130167.
+- Frozen Note and Phrase values now reuse themselves under deepcopy. Mutable Song containers remain independently copied, preserving workspace isolation, timing and editing behavior. No new dependencies or serialization format changes.
+- Add tests for independent mutable containers, 12,000-note and 3,000-phrase copy identity, pickle and checkpoint round trips. This reduces duplicate value allocation within a process; it does not eliminate duplicates across separate workers or disk checkpoint decoding. Actual large-pack RAM and speed gains remain unmeasured. Windows CI pending.
+- Next: batched settings, shared manual edits, incremental refresh, full-collection benchmarking and TheGHOST/Dolphin validation. Keep PR draft; no release without approval.
 
 # v0.19.7.dev2 — Reusable source inspection snapshots (stage 2 candidate)
 

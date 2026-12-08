@@ -1,3 +1,10 @@
+# v0.19.7.dev3 — Reduce chart-copy memory duplication
+
+- v0.19.7.dev2 passed Windows run 48086900694: 518 full-suite tests and 30 additional venv tests; source ZIP artifact 16181130167.
+- Frozen Note and Phrase values now reuse themselves under deepcopy. Mutable Song containers remain independently copied, preserving workspace isolation, timing and editing behavior. No new dependencies or serialization format changes.
+- Add tests for independent mutable containers, 12,000-note and 3,000-phrase copy identity, pickle and checkpoint round trips. This reduces duplicate value allocation within a process; it does not eliminate duplicates across separate workers or disk checkpoint decoding. Actual large-pack RAM and speed gains remain unmeasured. Windows CI pending.
+- Next: batched settings, shared manual edits, incremental refresh, full-collection benchmarking and TheGHOST/Dolphin validation. Keep PR draft; no release without approval.
+
 # v0.19.7.dev2 — Reusable source inspection snapshots (stage 2 candidate)
 
 - Stage 1 Windows run 47928057075 passed 515 full-suite and 30 additional venv tests, installer and ZIP (artifact 16108389434).

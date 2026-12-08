@@ -13,11 +13,21 @@ class Note:
     lane: int
     length: int = 0
 
+    def __deepcopy__(self, memo):
+        # Frozen value object: sharing is safe across independent Song copies.
+        memo[id(self)] = self
+        return self
+
 @dataclass(frozen=True)
 class Phrase:
     tick: int
     kind: int  # 0/1 face-off, 2 star power
     length: int
+
+    def __deepcopy__(self, memo):
+        # Frozen value object: sharing is safe across independent Song copies.
+        memo[id(self)] = self
+        return self
 
 @lru_cache(maxsize=16)
 def _tempo_lookup(resolution, tempos):
