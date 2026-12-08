@@ -1,6 +1,6 @@
-# GH3 Chart Studio 0.19.7.dev1 (review branch) — Wii chart workshop
+# GH3 Chart Studio 0.19.7.dev2 (review branch) — Wii chart workshop
 
-**Collection efficiency candidate (stage 1):** Compatibility options target only affected songs, and Keep original audio updates existing audio plans without source rereads. Full Windows CI for this candidate is pending. See AGENT_HANDOFF.md for remaining shared collection engine work.
+**Collection efficiency candidate (stage 2):** Reusable pre-conversion source snapshots avoid reopening unchanged chart/audio files across workspace calculations. Windows CI pending; large-collection memory and gameplay validation remain required.
 
 **Streamlined workspace:** Home → Prepare my songs. Choose chart or folder from one toolbar, review, then export. Clean only is the secondary option when you want to retain existing difficulty choices. [Windows steps](docs/M13_RELEASE.md).
 

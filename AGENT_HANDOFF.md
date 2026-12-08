@@ -1,7 +1,14 @@
-Active agent: none (ChatGPT stage 1 submitted for CI); last fully successful Windows CI: v0.19.6.dev3 (run 47922281853).
-Updated December 7, 2026 · v0.19.7.dev1 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (ChatGPT stage 2 candidate submitted for CI); last fully successful Windows CI: v0.19.7.dev1 (run 47928057075).
+Updated December 8, 2026 · v0.19.7.dev2 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.7.dev2 — Reusable source inspection snapshots (stage 2 candidate)
+
+- Stage 1 Windows run 47928057075 passed 515 full-suite and 30 additional venv tests, installer and ZIP (artifact 16108389434).
+- Capture pre-conversion source Song, audio headers, metadata and hashes for successful source inspections. Reuse only with matching source policy and before/after folder/source stat inventory; use independent working copies. Nested explicit stream references conservatively bypass snapshot capture. Export rehash remains mandatory.
+- Workspace adoption passes per-song snapshots through existing parallel scan machinery; Prepare setting rechecks and single-row rechecks can reuse matching snapshots. Report actual source snapshot reuse count. Manual choices do not transfer automatically between workspaces yet. Initial source errors, changed files, changed manual inputs and incompatible MIDI SysEx policies fall back to fresh source inspection.
+- Source snapshots add memory and checkpoint payload cost; benchmark large collections before calling this fully optimized. Existing workspace queues still require explicit refresh for external changes; shared manual edits, batched settings, and cache size optimization remain pending. New parity/invalidation tests added; Windows validation pending. No merge/release.
 
 # v0.19.7.dev1 — Targeted collection option updates (stage 1)
 

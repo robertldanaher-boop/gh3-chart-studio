@@ -239,7 +239,7 @@ class CleanerPanel(QWidget):
                     audio=audio if row.get('manual_audio') else None
                 refreshed=inspect_chart(row['path'],audio=audio,
                                         metadata=metadata,sync_review=row.get('sync_review'),
-                                        fingerprint_cache=self.fingerprint_cache,**options)
+                                        fingerprint_cache=self.fingerprint_cache,source_snapshot=row.get('source_snapshot'),capture_source=True,**options)
                 for flag in ('manual_metadata','manual_audio'):
                     if row.get(flag):refreshed[flag]=True
                 updated.append((index,refreshed))
@@ -320,11 +320,13 @@ class CleanerPanel(QWidget):
         other=getattr(other,'bulk',other)
         roots=list(getattr(other,'roots',None) or ([other.root] if getattr(other,'root',None) else []))
         if not roots or not getattr(other,'rows',None) or any(str(r) not in self.session['discoveries'] for r in roots):return False
-        self.scan(roots,reuse_discovery=True);return True
+        snapshots={str(Path(r['path']).parent):r['source_snapshot'] for r in other.rows
+                   if r.get('source_snapshot') and not r.get('manual_audio') and not r.get('manual_metadata') and not r.get('sync_review')}
+        self.scan(roots,reuse_discovery=True,source_snapshots=snapshots);return True
     def browse(self):
         path=QFileDialog.getExistingDirectory(self,'Choose a song folder or parent directory')
         if path:self.scan(path)
-    def scan(self,path,reuse_discovery=False):
+    def scan(self,path,reuse_discovery=False,source_snapshots=None):
         """Scan one source folder or a list of them (each searched recursively).
 
         reuse_discovery: True reuses this session's folder search for every source;
@@ -343,7 +345,7 @@ class CleanerPanel(QWidget):
         self.source_label.setText(self.root.name or str(self.root) if len(roots)==1 else f'{len(roots)} sources: '+', '.join(r.name or str(r) for r in roots))
         self.source_label.setToolTip('\n'.join(str(r) for r in roots))
         self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
-        options=self.inspection_options();metrics=self.scan_metrics
+        options=dict(self.inspection_options(),capture_source=True);metrics=self.scan_metrics
         from .scan_checkpoints import ScanCheckpoints
         checkpoints=ScanCheckpoints(options)
         diagnostics=ScanDiagnostics()
@@ -375,7 +377,7 @@ class CleanerPanel(QWidget):
             metrics.update(totals,discovery_complete=complete,discovery_reused=bool(reused) and len(reused)==len(roots),sources=len(roots))
             if len(groups)>2000:raise ChartError('Over 2,000 song folders across the selected sources; select fewer folders')
             diagnostics.stage('song-inspection',len(groups))
-            rows=[] if cancel() else inspect_groups(groups,cancel,emit,inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=metrics,diagnostics=diagnostics,checkpoints=checkpoints)
+            rows=[] if cancel() else inspect_groups(groups,cancel,emit,inspect_options=options,fingerprint_cache=self.fingerprint_cache,scan_metrics=metrics,diagnostics=diagnostics,checkpoints=checkpoints,source_snapshots=source_snapshots)
             diagnostics.stage('assign-source-roots',len(groups))
             by_folder={str(Path(folder).resolve()).casefold():str(root)
                        for (folder,_),root in zip(groups,owners)}
@@ -450,7 +452,7 @@ class CleanerPanel(QWidget):
                                 +(f', {duplicates} duplicates unchecked (one copy of each song is kept)' if duplicates else '')+'. '
                                 +('Folder search reused from this session; ' if self.scan_metrics.get('discovery_reused') else
                                   f'Scan: {self.scan_metrics.get("discovery_seconds",0):g}s discovery + ')+
-                                f'{self.scan_metrics.get("inspection_seconds",0):g}s inspection '
+                                f'{self.scan_metrics.get("inspection_seconds",0):g}s inspection; {self.scan_metrics.get("source_reused",0)} source snapshots reused '
                                 f'({self.scan_metrics.get("workers",1)} songs at once using {self.scan_metrics.get("parallel","threads")}'
                                 +(f'; multi-core scanning unavailable: {self.scan_metrics["process_fallback"]}' if self.scan_metrics.get('process_fallback') else '')
                                 +'). Select a song to review.')
@@ -574,7 +576,7 @@ class CleanerPanel(QWidget):
             self.update_rows([(index,value)]);self.table.selectRow(index);self.show_details()
             self.status.setText('Edits retained in this review. '+('Chart still needs correction: '+ '; '.join(value['errors']) if value['errors'] else 'Ready for review and export.')+' Export writes these edits to a new folder; originals stay unchanged.')
         options=self.inspection_options()
-        self.owner.run_job('Rechecking selected song…',lambda cancel:inspect_chart(path,audio,metadata,sync_review=sync_review,fingerprint_cache=self.fingerprint_cache,**options),ready)
+        self.owner.run_job('Rechecking selected song…',lambda cancel:inspect_chart(path,audio,metadata,sync_review=sync_review,fingerprint_cache=self.fingerprint_cache,source_snapshot=row.get('source_snapshot'),capture_source=True,**options),ready)
     def review_sync(self):
         index=self.selected()
         if index is None or self.owner.busy():return

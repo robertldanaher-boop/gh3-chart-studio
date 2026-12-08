@@ -1,3 +1,10 @@
+# v0.19.7.dev2 — Reusable source inspection snapshots (stage 2 candidate)
+
+- Stage 1 Windows run 47928057075 passed 515 full-suite and 30 additional venv tests, installer and ZIP (artifact 16108389434).
+- Capture pre-conversion source Song, audio headers, metadata and hashes for successful source inspections. Reuse only with matching source policy and before/after folder/source stat inventory; use independent working copies. Nested explicit stream references conservatively bypass snapshot capture. Export rehash remains mandatory.
+- Workspace adoption passes per-song snapshots through existing parallel scan machinery; Prepare setting rechecks and single-row rechecks can reuse matching snapshots. Report actual source snapshot reuse count. Manual choices do not transfer automatically between workspaces yet. Initial source errors, changed files, changed manual inputs and incompatible MIDI SysEx policies fall back to fresh source inspection.
+- Source snapshots add memory and checkpoint payload cost; benchmark large collections before calling this fully optimized. Existing workspace queues still require explicit refresh for external changes; shared manual edits, batched settings, and cache size optimization remain pending. New parity/invalidation tests added; Windows validation pending. No merge/release.
+
 # v0.19.7.dev1 — Targeted collection option updates (stage 1)
 
 - Baseline v0.19.6.dev3 passed Windows CI run 47922281853 (512 full-suite tests, 30 additional venv multi-core tests, installer and ZIP). Bob reports successful installation and Clean Only scan; workspace switches and checkboxes still appear to rescan.

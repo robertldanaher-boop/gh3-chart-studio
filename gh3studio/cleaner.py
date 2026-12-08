@@ -104,7 +104,25 @@ def planned_song_info_changes(row,metadata,keep_original_audio=False):
     return [] if reuse else changes
 
 
-def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False,keep_original_audio=True,meter_variant=None):
+def _source_inventory(path, extra=()):
+    from .scan_checkpoints import _snapshot
+    try:return _snapshot(path.parent,extra)
+    except OSError:return None
+
+
+def _source_key(path,audio,metadata,strip_guitar_sysex):
+    return (str(path),str(Path(audio).resolve()) if audio else None,
+            dict(metadata) if metadata is not None else None,
+            bool(strip_guitar_sysex) if path.suffix.lower() in ('.mid','.midi') else False)
+
+
+def _source_snapshot_current(snapshot,path,key):
+    if not snapshot or snapshot.get('key')!=key:return False
+    current=_source_inventory(path,snapshot['extra'])
+    return current is not None and current==snapshot['inventory']
+
+
+def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False,keep_original_audio=True,meter_variant=None,source_snapshot=None,capture_source=False):
     path=Path(path).resolve()
     row={'path':str(path),'errors':[],'warnings':[],'changes':[],'metadata':{k:v for k,v in (metadata or {}).items() if k in FIELDS},'audio':str(audio) if audio else '','song':None,'hashes':{}}
     # Per-song timing (seconds) for the scan report: chart reading, audio checks,
@@ -118,68 +136,89 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                 return fingerprint(source,fingerprint_cache)
         finally:timing['hash']+=time.perf_counter()-mark
     try:
-        with scan_stage('parse-chart',path):
-            song=load(path,learning_only=True,cleanup=True,strip_guitar_sysex=strip_guitar_sysex)
-        timing['parse']=time.perf_counter()-started
-        for warning in song.warnings:
-            if warning.startswith('Reviewed SysEx cleanup:'):
-                row['changes'].append({'action':'remove unsupported guitar MIDI SysEx','reason':warning})
-        chosen=Path(audio).resolve() if audio else None
-        stems=[]
-        if chosen is None:
-            # Separate instrument tracks (song + guitar + rhythm ...) are mixed;
-            # song.ogg alone would be the backing track without the guitar.
-            from .stems import find_song_audio
-            with scan_stage('discover-audio',path.parent):
-                plan=find_song_audio(path,song.metadata)
-            row['warnings']+=plan['notes']
-            if plan['kind']!='none':chosen=plan['paths'][0]
-            if plan['kind']=='stems':
-                stems=plan['paths'];row['audio_stems']=[str(p) for p in stems];row['audio_roles']=plan['roles']
-                row['changes'].append({'action':'mix separate audio tracks into song.ogg','tracks':[p.name for p in stems],'left_out':plan['left_out']})
-                row['warnings'].append('Separate audio tracks will be mixed into one song.ogg at their original levels: '+', '.join(p.name for p in stems)+'.')
-            if plan['left_out']:
-                row['warnings'].append('Not mixed: '+'; '.join(f"{i['file']} ({i['reason']})" for i in plan['left_out']))
-        # Inspect each recording once. Metadata, sample rate and format are all
-        # read from the same open decoder handle, avoiding repeated sf.info/open.
-        if chosen is None:
-            row['errors'].append('No unambiguous full-mix audio: select the matching recording')
+        key=_source_key(path,audio,metadata,strip_guitar_sysex)
+        if _source_snapshot_current(source_snapshot,path,key):
+            row=copy.deepcopy(source_snapshot['row'])
+            song=copy.deepcopy(source_snapshot['song'])
+            row['source_snapshot']=source_snapshot
+            row['source_reused']=True
         else:
-            row['audio']=str(chosen);audio_started=time.perf_counter();hash_before=timing['hash']
-            for track in (stems or [chosen]):
-                try:
-                    with scan_stage('read-audio-header',track):
-                      with sf.SoundFile(track) as stream:
-                        if stream.channels not in (1,2) or stream.frames<=0:
-                            raise ChartError('Audio must be nonempty mono/stereo')
-                        if Path(track)==Path(chosen):
-                            row['audio_format']=stream.format+'/'+stream.subtype
-                            row['audio_samplerate']=stream.samplerate
-                            row['source_audio_tags']=stream.copy_metadata()
-                            if not stems:row['audio_tags']=row['source_audio_tags']
-                    row['hashes'][str(track)]=hashed(track)
-                except Exception as exc:
-                    row['errors'].append(f'Audio ({Path(track).name}): '+str(exc))
-            timing['audio']=time.perf_counter()-audio_started-(timing['hash']-hash_before)
-        row['metadata']=fill_from_audio(song.metadata,chosen,tags=row.get('source_audio_tags'))
-        # Renaming tools prefix "1. ", "3." to Artist/Title; remove them (manual edits below still win).
-        from .song_identity import clean_track_numbers
-        row['metadata'],prefix_changes=clean_track_numbers(row['metadata'])
-        from .song_identity import reconcile_folder_identity
-        if metadata is None:
-            row['metadata'],identity_changes,identity_warnings=reconcile_folder_identity(row['metadata'],path.parent.name)
-            row['changes']+=identity_changes;row['warnings']+=identity_warnings
-        if prefix_changes:
-            row['changes']+=prefix_changes
-            row['warnings'].append('Removed track-number prefix: '+'; '.join(str(c['field'])+': '+repr(c['from'])+' -> '+repr(c['to']) for c in prefix_changes))
-        if metadata is not None:row['metadata'].update({k:v for k,v in metadata.items() if k in FIELDS})
-        song.metadata.update(row['metadata'])
-        for field in ('Name','Artist'):
-            if song.metadata.get(field,'').strip().lower() in ('','unknown','unknown artist','untitled','untitled song'):
-                row['errors'].append(f'Missing {field}: enter and verify metadata')
-        missing=[f for f in ('Album','Year','Genre','Charter') if not song.metadata.get(f,'').strip()]
-        if missing:row['warnings'].append('Optional metadata missing: '+', '.join(missing))
-        if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
+            extra=(str(Path(audio).resolve()),) if audio else ()
+            before=_source_inventory(path,extra) if capture_source else None
+            with scan_stage('parse-chart',path):
+                song=load(path,learning_only=True,cleanup=True,strip_guitar_sysex=strip_guitar_sysex)
+            timing['parse']=time.perf_counter()-started
+            for warning in song.warnings:
+                if warning.startswith('Reviewed SysEx cleanup:'):
+                    row['changes'].append({'action':'remove unsupported guitar MIDI SysEx','reason':warning})
+            chosen=Path(audio).resolve() if audio else None
+            stems=[]
+            if chosen is None:
+                # Separate instrument tracks (song + guitar + rhythm ...) are mixed;
+                # song.ogg alone would be the backing track without the guitar.
+                from .stems import find_song_audio
+                with scan_stage('discover-audio',path.parent):
+                    plan=find_song_audio(path,song.metadata)
+                row['warnings']+=plan['notes']
+                if plan['kind']!='none':chosen=plan['paths'][0]
+                if plan['kind']=='stems':
+                    stems=plan['paths'];row['audio_stems']=[str(p) for p in stems];row['audio_roles']=plan['roles']
+                    row['changes'].append({'action':'mix separate audio tracks into song.ogg','tracks':[p.name for p in stems],'left_out':plan['left_out']})
+                    row['warnings'].append('Separate audio tracks will be mixed into one song.ogg at their original levels: '+', '.join(p.name for p in stems)+'.')
+                if plan['left_out']:
+                    row['warnings'].append('Not mixed: '+'; '.join(f"{i['file']} ({i['reason']})" for i in plan['left_out']))
+            # Inspect each recording once. Metadata, sample rate and format are all
+            # read from the same open decoder handle, avoiding repeated sf.info/open.
+            if chosen is None:
+                row['errors'].append('No unambiguous full-mix audio: select the matching recording')
+            else:
+                row['audio']=str(chosen);audio_started=time.perf_counter();hash_before=timing['hash']
+                for track in (stems or [chosen]):
+                    try:
+                        with scan_stage('read-audio-header',track):
+                          with sf.SoundFile(track) as stream:
+                            if stream.channels not in (1,2) or stream.frames<=0:
+                                raise ChartError('Audio must be nonempty mono/stereo')
+                            if Path(track)==Path(chosen):
+                                row['audio_format']=stream.format+'/'+stream.subtype
+                                row['audio_samplerate']=stream.samplerate
+                                row['source_audio_tags']=stream.copy_metadata()
+                                if not stems:row['audio_tags']=row['source_audio_tags']
+                        row['hashes'][str(track)]=hashed(track)
+                    except Exception as exc:
+                        row['errors'].append(f'Audio ({Path(track).name}): '+str(exc))
+                timing['audio']=time.perf_counter()-audio_started-(timing['hash']-hash_before)
+            row['metadata']=fill_from_audio(song.metadata,chosen,tags=row.get('source_audio_tags'))
+            # Renaming tools prefix "1. ", "3." to Artist/Title; remove them (manual edits below still win).
+            from .song_identity import clean_track_numbers
+            row['metadata'],prefix_changes=clean_track_numbers(row['metadata'])
+            from .song_identity import reconcile_folder_identity
+            if metadata is None:
+                row['metadata'],identity_changes,identity_warnings=reconcile_folder_identity(row['metadata'],path.parent.name)
+                row['changes']+=identity_changes;row['warnings']+=identity_warnings
+            if prefix_changes:
+                row['changes']+=prefix_changes
+                row['warnings'].append('Removed track-number prefix: '+'; '.join(str(c['field'])+': '+repr(c['from'])+' -> '+repr(c['to']) for c in prefix_changes))
+            if metadata is not None:row['metadata'].update({k:v for k,v in metadata.items() if k in FIELDS})
+            song.metadata.update(row['metadata'])
+            for field in ('Name','Artist'):
+                if song.metadata.get(field,'').strip().lower() in ('','unknown','unknown artist','untitled','untitled song'):
+                    row['errors'].append(f'Missing {field}: enter and verify metadata')
+            missing=[f for f in ('Album','Year','Genre','Charter') if not song.metadata.get(f,'').strip()]
+            if missing:row['warnings'].append('Optional metadata missing: '+', '.join(missing))
+            if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
+            for p in (path,path.parent/'song.ini'):
+                if p.exists():row['hashes'][str(p)]=hashed(p)
+            if capture_source and before is not None and not row['errors']:
+                from .stems import STREAM_KEYS
+                nested=any((path.parent/str(song.metadata.get(k,'')).replace(chr(92),'/')).resolve().parent!=path.parent
+                           for k in STREAM_KEYS if str(song.metadata.get(k,'')).strip())
+                after=_source_inventory(path,extra)
+                # All actual inputs must be covered by the before/after inventory.
+                covered=all(Path(name).parent==path.parent or name in extra for name in row['hashes'])
+                if not nested and covered and before==after:
+                    row['source_snapshot']={'key':key,'extra':extra,'inventory':after,
+                                            'row':copy.deepcopy(row),'song':copy.deepcopy(song)}
         with scan_stage('normalize-meter',path):
             original_signatures=list(song.signatures)
             if meter_variant=='as charted':
@@ -203,8 +242,6 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
         if experimental_sync:song.signatures=[(t,4,4) for t,_,_ in target_signatures]
         from .synchronization import timing_values,normalize,inspect_anchors
         offset,delay=timing_values(song)
-        for p in (path,path.parent/'song.ini'):
-            if p.exists():row['hashes'][str(p)]=hashed(p)
         with scan_stage('prepare-sync-source',path):
             row['sync_source']=copy.deepcopy(song)
         row['sync_values']={'offset_seconds':offset,'delay_ms':delay}
@@ -576,7 +613,7 @@ def _stop_process_pool(pool,diagnostics=None,reason='cancel'):
         except (OSError,ValueError,AttributeError,AssertionError):pass
 
 
-def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None,processes=None,diagnostics=None,checkpoints=None):
+def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None,processes=None,diagnostics=None,checkpoints=None,source_snapshots=None):
     """Inspect song folders in parallel without queuing an entire large pack.
 
     The result preserves discovery order. Cancel immediately stops submissions,
@@ -631,6 +668,14 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
         metrics['checkpoint_reused']=restored
         if diagnostics:diagnostics.log(f'CHECKPOINT_RESTORED songs={restored}/{total}')
 
+    def options_for(index):
+        if not source_snapshots:return inspect_options
+        folder,paths=groups[index]
+        # Only reuse a snapshot when the source chart still belongs to this group.
+        snapshot=source_snapshots.get(str(folder))
+        if not snapshot or snapshot['key'][0] not in {str(p.resolve()) for p in paths}:return inspect_options
+        return dict(inspect_options or {},source_snapshot=snapshot)
+
     def execute(indices,make_pool,mode_name,max_active):
         nonlocal interrupted,completed_in_process,last_suspect
         last_suspect=None
@@ -661,9 +706,9 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                     item=groups[index]
                     if mode_name=='processes':
                         if diagnostics:
-                            future=pool.submit(_inspect_group_in_process,item,inspect_options,cache_by_group[index],
+                            future=pool.submit(_inspect_group_in_process,item,options_for(index),cache_by_group[index],
                                                str(diagnostics.path))
-                        else:future=pool.submit(_inspect_group_in_process,item,inspect_options,cache_by_group[index])
+                        else:future=pool.submit(_inspect_group_in_process,item,options_for(index),cache_by_group[index])
                     else:
                         def one(idx=index):
                             if cancel():return None
@@ -672,8 +717,8 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                                 if diagnostics:
                                     from .scan_stage_trace import SongTrace
                                     with SongTrace(diagnostics.path,groups[idx][0]):
-                                        return _inspect_group(groups[idx],inspect_options,fingerprint_cache)
-                                return _inspect_group(groups[idx],inspect_options,fingerprint_cache)
+                                        return _inspect_group(groups[idx],options_for(idx),fingerprint_cache)
+                                return _inspect_group(groups[idx],options_for(idx),fingerprint_cache)
                             finally:
                                 if diagnostics:diagnostics.log(f'THREAD_END folder={str(groups[idx][0])!r}')
                         future=pool.submit(one)
@@ -794,7 +839,7 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
                    cancelled=bool(cancel()) or interrupted or len(rows)<total,
                    workers=workers,parallel=mode,
                    process_completed_before_fallback=completed_in_process if fallback else 0,
-                   song_seconds_by_stage=stages)
+                   song_seconds_by_stage=stages,source_reused=sum(bool(r.get('source_reused')) for r in rows))
     if diagnostics:
         diagnostics.log(f'SCAN_RETURN completed={len(rows)}/{total} cancelled={metrics["cancelled"]} '
                         f'parallel={mode} fallback={fallback!r}')
