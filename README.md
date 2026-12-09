@@ -1,4 +1,4 @@
-# GH3 Chart Studio 0.19.7.dev5 (review branch) — Wii chart workshop
+# GH3 Chart Studio 0.19.7.dev6 (review branch) — Wii chart workshop
 
 **Collection workflow candidate:** Change settings freely, then click Apply settings & update review. Workspace switches load identities without starting processing. Windows CI pending.
 

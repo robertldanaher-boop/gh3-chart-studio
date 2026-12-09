@@ -1,7 +1,13 @@
-Active agent: none (approval candidate submitted for CI); last successful Windows CI: v0.19.7.dev4 (run 48320515935).
-Updated December 9, 2026 · v0.19.7.dev5 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (parallel recalculation candidate submitted for CI); last successful Windows CI and user-validated baseline: v0.19.7.dev5 (run 48340284135).
+Updated December 9, 2026 · v0.19.7.dev6 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.7.dev6 — Parallel settings recalculation
+
+- v0.19.7.dev5 passed Windows workflow 48340284135 (523 full-suite and 30 additional tests); user completed all seven acceptance checks and confirmed final approval fixed.
+- Apply settings for 12 or more affected songs now reuses the existing bounded parallel scan engine with exact selected chart paths and per-song metadata, audio, sync review and source snapshot inputs. Small edits keep the existing lightweight path. No new directory search or checkpoint reuse for recalculation; incomplete or failed worker batches retain the old review and pending settings.
+- Add recalculation progress, separate diagnostic stage, source reuse metrics, and tests for parity/manual choices, cancellation and worker failure. Windows CI and actual large-collection performance pending. No merge or release. Cross-workspace updates to existing manual edits and incremental refresh remain pending.
 
 # v0.19.7.dev5 — Final approval control and pending settings visibility
 

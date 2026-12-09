@@ -1,3 +1,9 @@
+# v0.19.7.dev6 — Parallel settings recalculation
+
+- v0.19.7.dev5 passed Windows workflow 48340284135 (523 full-suite and 30 additional tests); user completed all seven acceptance checks and confirmed final approval fixed.
+- Apply settings for 12 or more affected songs now reuses the existing bounded parallel scan engine with exact selected chart paths and per-song metadata, audio, sync review and source snapshot inputs. Small edits keep the existing lightweight path. No new directory search or checkpoint reuse for recalculation; incomplete or failed worker batches retain the old review and pending settings.
+- Add recalculation progress, separate diagnostic stage, source reuse metrics, and tests for parity/manual choices, cancellation and worker failure. Windows CI and actual large-collection performance pending. No merge or release. Cross-workspace updates to existing manual edits and incremental refresh remain pending.
+
 # v0.19.7.dev5 — Final approval control and pending settings visibility
 
 - v0.19.7.dev4 passed Windows CI 48320515935 (521 full-suite and 30 additional tests). User confirmed deferred workflow generally works but reported Clean Only final approval cannot be checked.

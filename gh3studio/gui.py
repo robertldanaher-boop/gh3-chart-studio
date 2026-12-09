@@ -198,7 +198,7 @@ class Window(QMainWindow):
             done,total=self.operation_count;count=f' · {done}/{total} completed'
         # A live stall warning remains visible even when the scan coordinator
         # is blocked; the footer button works during and after the operation.
-        is_collection_scan=('Scanning ' in self.operation_name or 'Checking songs ' in self.operation_name)
+        is_collection_scan=('Scanning ' in self.operation_name or 'Checking songs ' in self.operation_name or self.operation_name.startswith('Applying settings'))
         idle=now-(self.last_progress_at or now)
         if is_collection_scan and self.operation_count and idle>=45:
             if not self.scan_stall_notified:

@@ -613,7 +613,7 @@ def _stop_process_pool(pool,diagnostics=None,reason='cancel'):
         except (OSError,ValueError,AttributeError,AssertionError):pass
 
 
-def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None,processes=None,diagnostics=None,checkpoints=None,source_snapshots=None):
+def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,workers=None,processes=None,diagnostics=None,checkpoints=None,source_snapshots=None,per_group_options=None):
     """Inspect song folders in parallel without queuing an entire large pack.
 
     The result preserves discovery order. Cancel immediately stops submissions,
@@ -629,6 +629,8 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
     started=time.perf_counter()
     groups=list(groups)
     total=len(groups)
+    if per_group_options is not None and (len(per_group_options)!=total or checkpoints is not None or source_snapshots is not None):
+        raise ValueError('Per-song inspection options require one entry per group and no collection checkpoints or snapshot map')
     metrics=scan_metrics if scan_metrics is not None else {}
     if processes is None:processes=total>=PROCESS_MIN_SONGS and process_workers()>1
     mode='processes' if processes else 'threads'
@@ -669,6 +671,8 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
         if diagnostics:diagnostics.log(f'CHECKPOINT_RESTORED songs={restored}/{total}')
 
     def options_for(index):
+        if per_group_options is not None:
+            return dict(inspect_options or {},**per_group_options[index])
         if not source_snapshots:return inspect_options
         folder,paths=groups[index]
         # Only reuse a snapshot when the source chart still belongs to this group.
@@ -844,6 +848,42 @@ def inspect_groups(groups,cancel=lambda:False,progress=lambda done,total,name:No
         diagnostics.log(f'SCAN_RETURN completed={len(rows)}/{total} cancelled={metrics["cancelled"]} '
                         f'parallel={mode} fallback={fallback!r}')
     return rows
+
+
+def reinspect_collection(rows,options,cancel=lambda:False,progress=lambda done,total,name:None,
+                         *,fresh=True,fingerprint_cache=None,scan_metrics=None,diagnostics=None,
+                         workers=None,processes=None):
+    """Recalculate exact selected chart paths, preserving per-song manual inputs.
+
+    Use the same bounded worker pool as initial inspection. No discovery or
+    collection checkpoints: each row can have distinct audio/metadata/timing
+    overrides. Return None on incomplete/failed worker batches; caller must
+    retain the previous review rather than mixing results from different policies.
+    """
+    rows=list(rows)
+    groups=[];individual=[]
+    for row in rows:
+        path=Path(row['path']).resolve()
+        metadata={k:v for k,v in row['metadata'].items() if k in FIELDS} or None
+        audio=row.get('audio') or None
+        if fresh:
+            metadata=metadata if row.get('manual_metadata') else None
+            audio=audio if row.get('manual_audio') else None
+        groups.append((path.parent,[path]))
+        individual.append(dict(audio=audio,metadata=metadata,sync_review=row.get('sync_review'),
+                               source_snapshot=row.get('source_snapshot'),capture_source=True))
+    metrics=scan_metrics if scan_metrics is not None else {}
+    results=inspect_groups(groups,cancel,progress,inspect_options=options,per_group_options=individual,
+                           fingerprint_cache=fingerprint_cache,scan_metrics=metrics,
+                           diagnostics=diagnostics,workers=workers,processes=processes)
+    if metrics.get('cancelled') or metrics.get('scan_problems') or len(results)!=len(rows):
+        return None
+    for old,new in zip(rows,results):
+        if str(Path(new['path']).resolve())!=str(Path(old['path']).resolve()):
+            return None
+        for flag in ('manual_metadata','manual_audio'):
+            if old.get(flag):new[flag]=True
+    return results
 
 
 def scan_charts(root,cancel=lambda:False,progress=lambda done,total,name:None,*,inspect_options=None,fingerprint_cache=None,scan_metrics=None,groups=None,workers=None):

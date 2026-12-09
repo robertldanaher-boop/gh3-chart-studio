@@ -4,7 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices,QColor,QBrush
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,QTableWidgetItem,QTextEdit,QCheckBox,QFileDialog,QDialog,QFormLayout,QLineEdit,QDialogButtonBox,QScrollArea,QSplitter,QHeaderView,QComboBox,QTabWidget,QSizePolicy)
-from .cleaner import scan_charts,discover_charts,inspect_groups,inspect_chart,export_cleaned,normalize_source_roots,mark_duplicates,export_destinations,audio_plan,planned_song_info_changes
+from .cleaner import PROCESS_MIN_SONGS,reinspect_collection,scan_charts,discover_charts,inspect_groups,inspect_chart,export_cleaned,normalize_source_roots,mark_duplicates,export_destinations,audio_plan,planned_song_info_changes
 from .model import ChartError
 from .song_identity import FIELDS
 from .appearance import primary
@@ -322,6 +322,23 @@ class CleanerPanel(QWidget):
             targets=[(i,row) for i,row in targets if Path(row['path']).is_file()]  # multi-chart folders keep their row
         def work(cancel):
             updated=[]
+            # Keep small changes lightweight; large reviews reuse the bounded
+            # multi-core scanner with exact per-row paths and manual inputs.
+            if on_complete and len(targets)>=PROCESS_MIN_SONGS:
+                diagnostics=ScanDiagnostics()
+                self.scan_diagnostics_path=str(diagnostics.path)
+                metrics={}
+                with diagnostics:
+                    diagnostics.stage('settings-recalculation',len(targets))
+                    diagnostics.log(f'REVIEW_UPDATE_START options={options!r} targets={len(targets)}')
+                    results=reinspect_collection([row for _,row in targets],options,cancel,
+                        lambda done,total,name:self.owner.worker.progress.emit(done,total,name),
+                        fresh=fresh,fingerprint_cache=self.fingerprint_cache,
+                        scan_metrics=metrics,diagnostics=diagnostics)
+                    diagnostics.log(f'REVIEW_UPDATE_FINISHED metrics={metrics!r} committed={results is not None}')
+                if results is None:return []
+                if hasattr(self.fingerprint_cache,'flush'):self.fingerprint_cache.flush()
+                return [(index,row) for (index,_),row in zip(targets,results)]
             for index,row in targets:
                 if cancel():break
                 # A formerly blocked MIDI may have no parsed metadata or audio yet.
@@ -343,7 +360,7 @@ class CleanerPanel(QWidget):
         def ready(updated):
             if atomic_compatibility and len(updated)!=len(targets):
                 self._rollback_compatibility()
-                self.status.setText('Settings update cancelled; previous review retained. Apply settings again.' if on_complete else 'Compatibility change cancelled; previous option and review results retained.')
+                self.status.setText('Settings update cancelled or incomplete; previous review retained. Apply settings again.' if on_complete else 'Compatibility change cancelled; previous option and review results retained.')
                 return
             was_blocked={i:bool(row.get('errors')) for i,row in targets}
             self.update_rows(updated)
