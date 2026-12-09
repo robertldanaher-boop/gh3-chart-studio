@@ -1,7 +1,13 @@
-Active agent: none (explicit Apply workflow candidate submitted for CI); last successful Windows CI: v0.19.7.dev3 (run 48143569406).
-Updated December 9, 2026 · v0.19.7.dev4 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (approval candidate submitted for CI); last successful Windows CI: v0.19.7.dev4 (run 48320515935).
+Updated December 9, 2026 · v0.19.7.dev5 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.7.dev5 — Final approval control and pending settings visibility
+
+- v0.19.7.dev4 passed Windows CI 48320515935 (521 full-suite and 30 additional tests). User confirmed deferred workflow generally works but reported Clean Only final approval cannot be checked.
+- Reconcile approval gate when returning to a workspace. Add explicit approval-state explanation and a second Apply pending settings action adjacent to approval, so pending settings can be resolved without finding a button higher up the scroll area. Guard invalid approval and retain stale-export prevention. New tests use actual mouse clicks following scan, Apply, and workspace switching. Exact cause of user's reported inability to click is not independently reproduced yet; Windows CI and real-user verification pending.
+- Hard-only source remains strict; Expert then Hard uses the existing fallback. No silent difficulty policy change. Parallel recalc and shared corrections remain pending.
 
 # v0.19.7.dev4 — Explicit collection review updates
 

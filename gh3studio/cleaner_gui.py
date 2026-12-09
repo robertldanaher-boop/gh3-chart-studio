@@ -135,6 +135,11 @@ class CleanerPanel(QWidget):
         self.output_path=QLineEdit();self.output_path.setPlaceholderText('Existing exports here will be updated');self.output_path.setAcceptDrops(False);row.addWidget(self.output_path,1)
         self.output_button=QPushButton('Change…');self.output_button.clicked.connect(self.choose_output);row.addWidget(self.output_button)
         self.approve=QCheckBox('Apply the reviewed conversion and repairs' if four_fret else 'Apply the cleanup changes I reviewed');self.approve.setToolTip('All guitar difficulties are cleaned. Check the selected-song details for sustain repairs and removed markers.');outer.addWidget(self.approve)
+        self.approval_hint=QLabel();self.approval_hint.setWordWrap(True);self.approval_hint.setObjectName('muted');outer.addWidget(self.approval_hint)
+        self.approve.toggled.connect(self.approval_changed)
+        self.apply_pending_button=QPushButton('Apply pending settings')
+        self.apply_pending_button.clicked.connect(self.apply_settings);outer.addWidget(self.apply_pending_button)
+        self.apply_pending_button.hide()
         self.status=QLabel('Step 1 · Choose a folder. Charts, audio and metadata are matched inside each song folder.');self.status.setWordWrap(True);self.status.setObjectName('nextStep');outer.addWidget(self.status)
         row=QHBoxLayout();outer.addLayout(row)
         self.open_output=QPushButton('Open exported results');self.open_output.clicked.connect(self.open_folder);row.addWidget(self.open_output)
@@ -156,7 +161,7 @@ class CleanerPanel(QWidget):
         self.meter_test_button.hide();test_row.addWidget(self.meter_test_button)
         test_row.addStretch(1)
         self.export_button=QPushButton('Start cleaning');primary(self.export_button);self.export_button.clicked.connect(self.browse_export);row.addWidget(self.export_button,1)
-        self.table.itemChanged.connect(self.selection_changed);self.selection_changed()
+        self.table.itemChanged.connect(self.selection_changed);self.selection_changed();self.update_settings_gate()
     def inspection_options(self):
         options=dict(strip_guitar_sysex=self.sysex_cleanup.isChecked(),
                      neutralize_odd_meters=self.odd_meter_cleanup.isChecked(),
@@ -172,12 +177,31 @@ class CleanerPanel(QWidget):
         pending=self.settings_pending()
         busy=self.owner.busy()
         self.apply_settings_button.setEnabled(not busy and pending)
-        self.approve.setEnabled(not busy and not pending)
+        self.apply_pending_button.setVisible(pending)
+        self.apply_pending_button.setEnabled(not busy and pending)
+        # The review approval is separate from the settings action. Never accept
+        # stale review results, but always restore the actual control after a job.
+        enabled=not busy and bool(self.rows) and not pending
+        self.approve.setEnabled(enabled)
+        self.approve.setToolTip('Apply pending settings first.' if pending else
+                                'Approve the reviewed cleanup or conversion for export.')
+        self.approval_hint.setText('Apply settings & update review first, then check the approval above.' if pending else
+                                   'Processing — approval will be available when the review finishes.' if busy else
+                                   'Check the approval above when you are ready to export.' if self.rows else
+                                   'Choose a collection to review before approving.')
         self.export_button.setEnabled(not busy and bool(self.rows) and not pending)
         for widget in (self.metadata_button,self.audio_button,self.chart_button,
                        self.test_export_button,self.meter_test_button,self.skip_button):
             widget.setEnabled(not busy and not pending)
         if pending:self.sync_button.setEnabled(False)
+
+    def approval_changed(self,checked):
+        if not checked:return
+        if self.owner.busy() or self.settings_pending() or not self.rows:
+            self.approve.setChecked(False)
+            self.update_settings_gate()
+            return
+        self.status.setText('Review approved. Use the export button to continue; no scan started.')
 
     def settings_changed(self,*args):
         if not self.rows:return

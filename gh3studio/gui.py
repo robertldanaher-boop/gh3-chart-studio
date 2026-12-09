@@ -180,9 +180,13 @@ class Window(QMainWindow):
         collection: check the same songs here without searching folders again."""
         if self.busy():return False
         current=self.tabs.currentWidget()
-        if current is self.cleaner:return self.cleaner.adopt_session_collection()
+        if current is self.cleaner:
+            adopted=self.cleaner.adopt_session_collection()
+            self.cleaner.update_settings_gate()
+            return adopted
         if current is self.adapt and (self.adapt.mode.currentIndex()==1 or self.song is None):
-            if self.adapt.bulk.rows or not self.cleaner.rows:return False
+            if self.adapt.bulk.rows or not self.cleaner.rows:
+                self.adapt.bulk.update_settings_gate();return False
             self.adapt.open_bulk();return self.adapt.bulk.adopt_session_collection()
         return False
     def refresh_operation_clock(self):

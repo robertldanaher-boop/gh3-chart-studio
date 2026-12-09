@@ -1,3 +1,9 @@
+# v0.19.7.dev5 — Final approval control and pending settings visibility
+
+- v0.19.7.dev4 passed Windows CI 48320515935 (521 full-suite and 30 additional tests). User confirmed deferred workflow generally works but reported Clean Only final approval cannot be checked.
+- Reconcile approval gate when returning to a workspace. Add explicit approval-state explanation and a second Apply pending settings action adjacent to approval, so pending settings can be resolved without finding a button higher up the scroll area. Guard invalid approval and retain stale-export prevention. New tests use actual mouse clicks following scan, Apply, and workspace switching. Exact cause of user's reported inability to click is not independently reproduced yet; Windows CI and real-user verification pending.
+- Hard-only source remains strict; Expert then Hard uses the existing fallback. No silent difficulty policy change. Parallel recalc and shared corrections remain pending.
+
 # v0.19.7.dev4 — Explicit collection review updates
 
 - v0.19.7.dev3 passed Windows workflow 48143569406. Settings switches now queue changes without starting a job; Apply settings & update review processes the union of affected charts. Audio-only changes retain the existing instant update.
