@@ -1,8 +1,15 @@
-Active agent: none (incremental add candidate submitted for CI); last verified Windows CI: v0.19.7.dev6 (run 48345246167); user-validated baseline: dev5.
-Updated December 9, 2026 · v0.19.7.dev8 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (open-note candidate submitted for CI); last verified Windows CI: dev8 (48350419301); user-validated baseline: dev5.
+Updated December 9, 2026 · v0.19.7.dev9 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
 
+# v0.19.7.dev9 — Reviewed chart open-note replacement
+
+- Baseline dev8 Windows CI run 48350419301 succeeded; draft PR #2 remains unmerged.
+- Collection Clean Only and Prepare share chart N 7 replacement before difficulty generation. Legacy removal remains default; select HOPO-preferred, smart or green and explicitly Apply settings. Only affected rows are recalculated, with source snapshots retained.
+- Existing fretted onsets win; replacement G/R/Y lanes retain lower-difficulty onsets. Original timing and available sustains are retained until normal reviewed sustain repair. Natural HOPO estimates use 2.95; no new tap markers or guarantee of in-game HOPO behavior.
+- MIDI open encoding and advanced single-chart cleanup dialog are not extended in this candidate. Windows CI and gameplay validation pending. No merge/tag/release.
+ 
 # v0.19.7.dev8 — Incremental addition of source folders
 
 - v0.19.7.dev7 Windows CI 48349431446 was running when this follow-up was prepared; dev6 remains last verified CI baseline, dev5 last user-confirmed.

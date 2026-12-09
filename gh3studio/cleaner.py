@@ -122,7 +122,7 @@ def _source_snapshot_current(snapshot,path,key):
     return current is not None and current==snapshot['inventory']
 
 
-def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False,keep_original_audio=True,meter_variant=None,source_snapshot=None,capture_source=False):
+def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False,keep_original_audio=True,meter_variant=None,source_snapshot=None,capture_source=False,open_note_mode='remove'):
     path=Path(path).resolve()
     row={'path':str(path),'errors':[],'warnings':[],'changes':[],'metadata':{k:v for k,v in (metadata or {}).items() if k in FIELDS},'audio':str(audio) if audio else '','song':None,'hashes':{}}
     # Per-song timing (seconds) for the scan report: chart reading, audio checks,
@@ -206,7 +206,9 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                     row['errors'].append(f'Missing {field}: enter and verify metadata')
             missing=[f for f in ('Album','Year','Genre','Charter') if not song.metadata.get(f,'').strip()]
             if missing:row['warnings'].append('Optional metadata missing: '+', '.join(missing))
-            if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
+            from .editing import open_note_marker
+            row['open_note_count']=sum(open_note_marker(m) for ms in song.modifiers.values() for _,m in ms)
+            if not any(song.tracks.values()) and not row['open_note_count']:raise ChartError('No supported playable guitar notes')
             for p in (path,path.parent/'song.ini'):
                 if p.exists():row['hashes'][str(p)]=hashed(p)
             if capture_source and before is not None and not row['errors']:
@@ -282,6 +284,12 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             song.signatures=[(t+lead if t else 0,n,d) for t,n,d in target_signatures]
             if row.get('synchronization'):
                 row['synchronization']['meter_test_lead_in']='Common 4/4 lead-in for both experimental variants'
+        from .editing import replace_open_notes
+        with scan_stage('replace-open-notes',path):
+            if open_note_mode != 'remove':
+                song,open_changes=replace_open_notes(song,open_note_mode)
+                row['changes']+=open_changes
+            if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
         row['changes']+=planned_song_info_changes(row,song.metadata,keep_original_audio)
         if medium_source is not None:
             from .song_export import prepare_medium
@@ -317,7 +325,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             row['errors']+=review['remaining_errors']
             if not any(clean.tracks.values()):row['errors'].append('Cleanup would leave no playable guitar notes')
             row['warnings']+=song.warnings
-            row['warnings']+=['All guitar difficulties are cleaned. Forced notes are kept as TheGHOST flips (set its HOPO measure to 2.95); tap notes become forced HOPOs; open notes are removed.','Other instrument chart sections and artwork are not included.','Metadata values require your verification; structural checks cannot prove factual correctness.']
+            row['warnings']+=['All guitar difficulties are cleaned. Forced notes are kept as TheGHOST flips (set its HOPO measure to 2.95); tap notes become forced HOPOs; open-note policy: '+open_note_mode+'.','Other instrument chart sections and artwork are not included.','Metadata values require your verification; structural checks cannot prove factual correctness.']
         if meter_variant or meter_changes:
             from .hopo import restore_hopo_intent
             if medium_source is None:

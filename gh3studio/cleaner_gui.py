@@ -77,6 +77,12 @@ class CleanerPanel(QWidget):
         self.dense_cleanup.setToolTip('Opt in to lower over-3500-gem difficulties to 3400 for a separate test. This alters gameplay note patterns; original files stay unchanged.')
         self.dense_cleanup.toggled.connect(self.settings_changed)
         content.addWidget(self.dense_cleanup)
+        self.open_note_mode=QComboBox()
+        for label,value in [('Remove open notes (legacy)','remove'),('Smart fret replacement','smart'),('HOPO-preferred replacement','hopo'),('Green fret replacement','green')]:
+            self.open_note_mode.addItem(label,value)
+        self.open_note_mode.setToolTip('Replace unsupported chart open gems at their original ticks. Existing fretted onsets take priority; sustain repairs are reviewed. HOPO preference is modeled, not guaranteed in-game. MIDI open encoding is not supported.')
+        self.open_note_mode.currentIndexChanged.connect(self.settings_changed)
+        content.addWidget(QLabel('Open-note handling'));content.addWidget(self.open_note_mode)
         self.keep_audio=QCheckBox('Keep original song audio when possible (faster, no quality loss)')
         self.keep_audio.setChecked(True)
         self.keep_audio.setToolTip('An Ogg Vorbis recording that needs no timing change is copied byte-for-byte. '
@@ -165,7 +171,8 @@ class CleanerPanel(QWidget):
     def inspection_options(self):
         options=dict(strip_guitar_sysex=self.sysex_cleanup.isChecked(),
                      neutralize_odd_meters=self.odd_meter_cleanup.isChecked(),
-                     reduce_dense=self.dense_cleanup.isChecked(),keep_original_audio=self.keep_audio.isChecked())
+                     reduce_dense=self.dense_cleanup.isChecked(),keep_original_audio=self.keep_audio.isChecked(),
+                     open_note_mode=self.open_note_mode.currentData())
         if self.four_fret:
             options.update(medium_source=self.bulk_source.currentText(),preserve_sustains=self.bulk_sustains.isChecked())
         return options
@@ -229,7 +236,7 @@ class CleanerPanel(QWidget):
         compat=changed & {'strip_guitar_sysex','neutralize_odd_meters','reduce_dense'}
         targets=[(i,self._shared_corrections.get(i,r)) for i,r in enumerate(self.rows)
                  if Path(self._shared_corrections.get(i,r)['path']).suffix.lower() in ('.chart','.mid','.midi')
-                 and (i in self._shared_corrections or all_songs or any(compatibility_affected(r,k) for k in compat))]
+                 and (i in self._shared_corrections or all_songs or ('open_note_mode' in changed and r.get('open_note_count',0)) or any(compatibility_affected(r,k) for k in compat))]
         self.approve.setChecked(False)
         self.owner.goal='orange' if self.four_fret else 'clean'
         self.owner.log_line(f'APPLY_SETTINGS changed={sorted(changed)} affected={len(targets)} total={len(self.rows)}')
@@ -1003,7 +1010,7 @@ class CleanerPanel(QWidget):
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.open_note_mode,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
         self.update_settings_gate()
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)

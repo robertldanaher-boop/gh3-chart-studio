@@ -9,6 +9,80 @@ from .validation import ensure_valid
 from .audio_chart import TempoClock
 
 
+
+OPEN_NOTE_MODES = ('remove', 'smart', 'hopo', 'green')
+
+
+def open_note_marker(marker):
+    """Recognize only the chart-format N 7 open gem, not MIDI or tap markers."""
+    parts = str(marker).split()
+    return len(parts) == 3 and parts[:2] == ['N', '7']
+
+
+def replace_open_notes(song, mode='remove'):
+    """Return an independent working copy and per-event review changes.
+
+    Existing fretted onsets win over simultaneous opens. Replacement lanes are
+    limited to G/R/Y even on Expert, so downstream difficulty reduction keeps
+    their onsets. Normal cleanup remains responsible for sustain shortening.
+    """
+    if mode not in OPEN_NOTE_MODES:
+        raise ChartError('Unknown open-note conversion mode: '+str(mode))
+    result = copy.deepcopy(song)
+    changes = []
+    if mode == 'remove':
+        return result, changes
+    from .hopo import natural_states
+    for difficulty, markers in result.modifiers.items():
+        opens = {}
+        retained = []
+        for tick, marker in markers:
+            if not open_note_marker(marker):
+                retained.append((tick, marker))
+                continue
+            try:
+                length = int(marker.split()[2])
+            except ValueError as exc:
+                raise ChartError('Invalid open-note sustain') from exc
+            if tick < 0 or length < 0 or tick+length > 0x0fffffff:
+                raise ChartError('Invalid open-note timing')
+            opens[tick] = max(opens.get(tick, 0), length)
+        if not opens:
+            continue
+        groups = {}
+        for note in result.tracks.get(difficulty, []):
+            groups.setdefault(note.tick, []).append(note)
+        previous = []
+        for tick in sorted(set(groups) | set(opens)):
+            existing = groups.get(tick, [])
+            if tick in opens:
+                length = opens[tick]
+                if existing:
+                    changes.append(dict(action='merge open note with existing onset',
+                        difficulty=difficulty,tick=tick,open_length=length,
+                        existing_lanes=[n.lane for n in existing]))
+                else:
+                    lane = 0
+                    if mode == 'smart' and previous and len(previous)==1 and previous[0].lane < 3:
+                        lane = previous[0].lane
+                    elif mode == 'hopo' and previous:
+                        used = {n.lane for n in previous}
+                        lane = next((i for i in range(3) if i not in used), 0)
+                    existing = [Note(tick,lane,length)]
+                    groups[tick] = existing
+                    changes.append(dict(action='replace open note',difficulty=difficulty,
+                        tick=tick,lane=lane,length=length,mode=mode))
+            previous = existing
+        result.tracks[difficulty] = sorted(n for notes in groups.values() for n in notes)
+        result.modifiers[difficulty] = retained
+        if mode == 'hopo':
+            states = natural_states(result,difficulty,measure=2.95)
+            for change in changes:
+                if change['difficulty']==difficulty and change['action']=='replace open note':
+                    change['modeled_natural_hopo_before_cleanup'] = states.get(change['tick'],False)
+    return result, changes
+
+
 def prepare_cleanup(song, strip_markers=True, trim_sustains=False):
     ensure_valid(song, learning_only=True)
     result=copy.deepcopy(song);changes=[]

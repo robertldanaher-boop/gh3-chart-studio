@@ -1,3 +1,10 @@
+# v0.19.7.dev9 — Reviewed chart open-note replacement
+
+- Baseline dev8 Windows CI run 48350419301 succeeded; draft PR #2 remains unmerged.
+- Collection Clean Only and Prepare share chart N 7 replacement before difficulty generation. Legacy removal remains default; select HOPO-preferred, smart or green and explicitly Apply settings. Only affected rows are recalculated, with source snapshots retained.
+- Existing fretted onsets win; replacement G/R/Y lanes retain lower-difficulty onsets. Original timing and available sustains are retained until normal reviewed sustain repair. Natural HOPO estimates use 2.95; no new tap markers or guarantee of in-game HOPO behavior.
+- MIDI open encoding and advanced single-chart cleanup dialog are not extended in this candidate. Windows CI and gameplay validation pending. No merge/tag/release.
+ 
 # v0.19.7.dev8 — Incremental addition of source folders
 
 - v0.19.7.dev7 Windows CI 48349431446 was running when this follow-up was prepared; dev6 remains last verified CI baseline, dev5 last user-confirmed.
