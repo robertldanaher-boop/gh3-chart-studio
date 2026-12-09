@@ -40,7 +40,7 @@ class CleanerPanel(QWidget):
             owner.collection_session={'hashes':default_cache(),'discoveries':{}}
         self.session=owner.collection_session;self.fingerprint_cache=self.session['hashes']
         self._compatibility_pending=None
-        self._applied_options=None;self._adopted_pending=False
+        self._applied_options=None;self._adopted_pending=False;self._shared_corrections={}
         from .workspace import StepStrip,heading
         outer=QVBoxLayout(self);outer.setContentsMargins(18,14,18,14);outer.setSpacing(8)
         self.workflow_heading=heading(
@@ -170,7 +170,7 @@ class CleanerPanel(QWidget):
             options.update(medium_source=self.bulk_source.currentText(),preserve_sustains=self.bulk_sustains.isChecked())
         return options
     def settings_pending(self):
-        return bool(self.rows) and (self._adopted_pending or
+        return bool(self.rows) and (bool(self._shared_corrections) or self._adopted_pending or
             (self._applied_options is not None and self.inspection_options()!=self._applied_options))
 
     def update_settings_gate(self):
@@ -212,7 +212,7 @@ class CleanerPanel(QWidget):
 
     def audio_setting_changed(self,*args):
         if not self.rows or self.owner.busy():return
-        if self._adopted_pending or (self._applied_options is not None and
+        if self._shared_corrections or self._adopted_pending or (self._applied_options is not None and
             any(self.inspection_options().get(k)!=v for k,v in self._applied_options.items() if k!='keep_original_audio')):
             self.settings_changed();return
         self.refresh_audio_plan()
@@ -227,14 +227,15 @@ class CleanerPanel(QWidget):
         changed={k for k,v in options.items() if previous.get(k)!=v}
         all_songs=self._adopted_pending or bool(changed & {'medium_source','preserve_sustains'})
         compat=changed & {'strip_guitar_sysex','neutralize_odd_meters','reduce_dense'}
-        targets=[(i,r) for i,r in enumerate(self.rows)
-                 if Path(r['path']).suffix.lower() in ('.chart','.mid','.midi')
-                 and (all_songs or any(compatibility_affected(r,k) for k in compat))]
+        targets=[(i,self._shared_corrections.get(i,r)) for i,r in enumerate(self.rows)
+                 if Path(self._shared_corrections.get(i,r)['path']).suffix.lower() in ('.chart','.mid','.midi')
+                 and (i in self._shared_corrections or all_songs or any(compatibility_affected(r,k) for k in compat))]
         self.approve.setChecked(False)
         self.owner.goal='orange' if self.four_fret else 'clean'
         self.owner.log_line(f'APPLY_SETTINGS changed={sorted(changed)} affected={len(targets)} total={len(self.rows)}')
         def complete():
             self._adopted_pending=False
+            self._shared_corrections.clear()
             self._applied_options=dict(options)
             if 'keep_original_audio' in changed:
                 self.refresh_audio_plan(force=True)
@@ -362,7 +363,7 @@ class CleanerPanel(QWidget):
                 self._rollback_compatibility()
                 self.status.setText('Settings update cancelled or incomplete; previous review retained. Apply settings again.' if on_complete else 'Compatibility change cancelled; previous option and review results retained.')
                 return
-            was_blocked={i:bool(row.get('errors')) for i,row in targets}
+            was_blocked={i:bool(self.rows[i].get('errors')) for i,row in targets}
             self.update_rows(updated)
             # Songs previously blocked were unchecked; include newly repaired ones
             # in the batch so the user can explicitly review and approve them.
@@ -474,7 +475,7 @@ class CleanerPanel(QWidget):
         self.source_label.setText(self.root.name or str(self.root) if len(roots)==1 else f'{len(roots)} sources: '+', '.join(r.name or str(r) for r in roots))
         self.source_label.setToolTip('\n'.join(str(r) for r in roots))
         self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
-        self._adopted_pending=False;self._applied_options=self.inspection_options()
+        self._adopted_pending=False;self._shared_corrections.clear();self._applied_options=self.inspection_options()
         options=dict(self._applied_options,capture_source=True);metrics=self.scan_metrics
         from .scan_checkpoints import ScanCheckpoints
         checkpoints=ScanCheckpoints(options)
@@ -689,21 +690,55 @@ class CleanerPanel(QWidget):
         lines+=['• '+message for message in row['warnings']]
         lines+=['','SOURCE: '+row['path']]
         self.details.setPlainText('\n'.join(lines))
+    def share_manual_correction(self,old_path,value,changed):
+        """Queue explicit source choices in the other existing workspace only.
+
+        Do not copy converted notes, errors, or planned changes. Match exact
+        original source paths, never titles or similar folder names.
+        """
+        other=getattr(self.owner,'cleaner' if self.four_fret else 'adapt',None)
+        other=getattr(other,'bulk',other)
+        if other is None or other is self:return
+        matches=[i for i,row in enumerate(other.rows)
+                 if Path(other._shared_corrections.get(i,row)['path']).resolve()==Path(old_path).resolve()]
+        if len(matches)!=1:return
+        i=matches[0]
+        prior=other._shared_corrections.get(i,other.rows[i])
+        pending=dict(prior)
+        if 'path' in changed:
+            pending['path']=value['path']
+            pending['source_snapshot']=value.get('source_snapshot')
+            pending['sync_review']=None
+        if 'metadata' in changed:
+            pending['metadata']=dict(value['metadata'])
+            pending['manual_metadata']=True
+        if 'audio' in changed:
+            pending['audio']=value.get('audio')
+            pending['manual_audio']=bool(value.get('manual_audio'))
+            pending['sync_review']=None
+        if 'sync_review' in changed:
+            pending['sync_review']=value.get('sync_review')
+        other._shared_corrections[i]=pending
+        other.approve.setChecked(False);other.skip_button.hide()
+        other.update_settings_gate()
+        other.status.setText(f'{len(other._shared_corrections)} shared song correction(s) pending — apply settings to update this review. No scan started.')
+        self.owner.log_line(f'SHARED_CORRECTION fields={sorted(changed)} path={old_path!r}')
+
     def recheck(self,index,**overrides):
         if self.owner.busy() or not self.require_applied_settings():return
         row=self.rows[index]
+        changed=set(overrides);old_path=row['path']
         manual={'manual_metadata':'metadata' in overrides or bool(row.get('manual_metadata')),'manual_audio':'audio' in overrides or bool(row.get('manual_audio'))}
         path=overrides.pop('path',row['path']);audio=overrides.pop('audio',row['audio'] or None);metadata=overrides.pop('metadata',{k:v for k,v in row['metadata'].items() if k in FIELDS})
         sync_review=overrides.pop('sync_review',row.get('sync_review'))
         self.approve.setChecked(False)
-        if metadata is not None:
-            row['metadata'].update(metadata)
-            self.table.item(index,1).setText(row['metadata'].get('Name',''))
-            self.table.item(index,2).setText(row['metadata'].get('Artist',''))
-            self.show_details()
+        # Do not mutate the approved row before the worker succeeds.
+        if 'path' in changed or 'audio' in changed:
+            if 'sync_review' not in changed:sync_review=None
         def ready(value):
             value.update({k:True for k,v in manual.items() if v})
             self.update_rows([(index,value)]);self.table.selectRow(index);self.show_details()
+            if changed:self.share_manual_correction(old_path,value,changed)
             self.status.setText('Edits retained in this review. '+('Chart still needs correction: '+ '; '.join(value['errors']) if value['errors'] else 'Ready for review and export.')+' Export writes these edits to a new folder; originals stay unchanged.')
         options=self.inspection_options()
         self.owner.run_job('Rechecking selected song…',lambda cancel:inspect_chart(path,audio,metadata,sync_review=sync_review,fingerprint_cache=self.fingerprint_cache,source_snapshot=row.get('source_snapshot'),capture_source=True,**options),ready)

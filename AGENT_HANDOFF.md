@@ -1,7 +1,13 @@
-Active agent: none (parallel recalculation candidate submitted for CI); last successful Windows CI and user-validated baseline: v0.19.7.dev5 (run 48340284135).
-Updated December 9, 2026 · v0.19.7.dev6 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (shared-correction candidate submitted for CI); last successful Windows CI: v0.19.7.dev6 (run 48345246167); user-validated baseline: dev5.
+Updated December 9, 2026 · v0.19.7.dev7 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.7.dev7 — Share manual corrections between existing reviews
+
+- v0.19.7.dev6 passed Windows CI 48345246167 (526 full-suite, 30 additional tests); large-collection performance still unmeasured.
+- Manual metadata, audio, chart and reviewed synchronization choices now queue in the other existing workspace for matching exact source paths. Do not copy generated notes or automatically process. Explicit Apply recalculates affected rows under destination policy; approval/export is gated until then. Empty workspace adoption still carries reviewed choices. Unrelated or ambiguous matches remain independent. Source chart/audio changes invalidate previous sync choices unless explicitly replaced.
+- Manual metadata is no longer mutated before successful worker completion. Pending shared corrections are cleared on a new scan; persistence beyond the current review session is not implemented. Add regression coverage for shared metadata and unrelated source isolation. Windows CI and real-world validation pending. No merge/release.
 
 # v0.19.7.dev6 — Parallel settings recalculation
 

@@ -1,3 +1,9 @@
+# v0.19.7.dev7 — Share manual corrections between existing reviews
+
+- v0.19.7.dev6 passed Windows CI 48345246167 (526 full-suite, 30 additional tests); large-collection performance still unmeasured.
+- Manual metadata, audio, chart and reviewed synchronization choices now queue in the other existing workspace for matching exact source paths. Do not copy generated notes or automatically process. Explicit Apply recalculates affected rows under destination policy; approval/export is gated until then. Empty workspace adoption still carries reviewed choices. Unrelated or ambiguous matches remain independent. Source chart/audio changes invalidate previous sync choices unless explicitly replaced.
+- Manual metadata is no longer mutated before successful worker completion. Pending shared corrections are cleared on a new scan; persistence beyond the current review session is not implemented. Add regression coverage for shared metadata and unrelated source isolation. Windows CI and real-world validation pending. No merge/release.
+
 # v0.19.7.dev6 — Parallel settings recalculation
 
 - v0.19.7.dev5 passed Windows workflow 48340284135 (523 full-suite and 30 additional tests); user completed all seven acceptance checks and confirmed final approval fixed.
