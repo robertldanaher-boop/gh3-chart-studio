@@ -1,3 +1,9 @@
+# v0.19.7.dev8 — Incremental addition of source folders
+
+- v0.19.7.dev7 Windows CI 48349431446 was running when this follow-up was prepared; dev6 remains last verified CI baseline, dev5 last user-confirmed.
+- Add source now inspects only new disjoint roots and appends results after successful completion, preserving existing row identity, selection, metadata and review. Repeated source selection starts no job; pending settings or an incomplete initial scan must be resolved first. Overlapping ancestor roots require a deliberate new scan. Duplicate marking runs across the combined collection; originals remain untouched. Cancellation or worker failure retains the existing review. New scan still intentionally refreshes everything; incremental detection of edits/removals within an existing source is not implemented yet.
+- Correct automatic audio flag on explicit chart change. Three regression tests added. Windows CI and real collection validation pending; no merge or release.
+
 # v0.19.7.dev7 — Share manual corrections between existing reviews
 
 - v0.19.7.dev6 passed Windows CI 48345246167 (526 full-suite, 30 additional tests); large-collection performance still unmeasured.

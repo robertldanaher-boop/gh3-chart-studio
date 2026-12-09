@@ -535,7 +535,87 @@ class CleanerPanel(QWidget):
         path=QFileDialog.getExistingDirectory(self,'Add another song source folder')
         if not path:return
         roots=list(getattr(self,'roots',[]) or ([self.root] if self.root else []))
-        self.scan(roots+[path],reuse_discovery={str(r) for r in roots})
+        self.extend_collection(roots+[path])
+
+    def extend_collection(self,paths):
+        """Add disjoint sources without touching the reviewed collection."""
+        if self.owner.busy():return
+        try:roots=normalize_source_roots(paths)
+        except Exception as exc:self.status.setText(str(exc));return
+        previous=list(getattr(self,'roots',[]) or [])
+        if not self.rows or not previous:
+            self.scan(roots);return
+        if not self.require_applied_settings():return
+        if self.scan_metrics.get('cancelled') or self.scan_metrics.get('scan_problems'):
+            self.status.setText('Complete Resume / Retry Failed Songs before adding a source.');return
+        if any(root not in roots for root in previous):
+            self.status.setText('New source overlaps an existing source. Choose a separate folder or start a new collection scan.');return
+        additions=[root for root in roots if root not in previous]
+        if not additions:
+            self.status.setText('That source is already included. No scan started.');return
+        self.owner.goal='orange' if self.four_fret else 'clean'
+        options=dict(self.inspection_options(),capture_source=True)
+        metrics={};diagnostics=ScanDiagnostics()
+        self.scan_diagnostics_path=str(diagnostics.path)
+        self.status.setText('Checking new source folders only; existing review retained.')
+        old_count=len(self.rows)
+        def work(cancel):
+            with diagnostics:
+                diagnostics.stage('incremental-discovery')
+                groups=[];owners=[];discoveries={}
+                for root in additions:
+                    if cancel():return None
+                    found={}
+                    items=discover_charts(root,cancel,found)
+                    if cancel() or not found.get('discovery_complete'):return None
+                    groups.extend(items);owners.extend([root]*len(items))
+                    discoveries[str(root)]=(items,found)
+                if old_count+len(groups)>2000:
+                    raise ChartError('Over 2,000 song folders across the selected sources; select fewer folders')
+                by_folder={str(Path(folder).resolve()).casefold():str(root)
+                           for (folder,_),root in zip(groups,owners)}
+                from .scan_checkpoints import ScanCheckpoints
+                rows=inspect_groups(groups,cancel,lambda done,total,name:self.owner.worker.progress.emit(done,total,name),
+                                    inspect_options=options,fingerprint_cache=self.fingerprint_cache,
+                                    scan_metrics=metrics,diagnostics=diagnostics,checkpoints=ScanCheckpoints(options))
+                if cancel() or metrics.get('cancelled') or metrics.get('scan_problems') or len(rows)!=len(groups):
+                    diagnostics.log(f'INCREMENTAL_ABORT existing={old_count} metrics={metrics!r}')
+                    return None
+                for row in rows:
+                    source=Path(row['path']).resolve()
+                    row['source_root']=by_folder.get(str(source.parent).casefold(),
+                                                    by_folder.get(str(source).casefold()))
+                diagnostics.log(f'INCREMENTAL_READY existing={old_count} added={len(rows)} metrics={metrics!r}')
+                return rows,discoveries
+        def ready(result):
+            if result is None:
+                self.status.setText('Adding sources cancelled or incomplete. Existing review and selections retained; retry Add source.')
+                return
+            new,discoveries=result
+            if hasattr(self.fingerprint_cache,'flush'):self.fingerprint_cache.flush()
+            self.session['discoveries'].update(discoveries)
+            self.roots=roots;self.root=roots[0]
+            self.source_label.setText(f'{len(roots)} sources: '+', '.join(r.name or str(r) for r in roots))
+            self.source_label.setToolTip('\n'.join(str(r) for r in roots))
+            current=self.table.currentRow()
+            self.table.blockSignals(True)
+            self.rows.extend(new);self.table.setRowCount(len(self.rows))
+            changed=mark_duplicates(self.rows)
+            for i in range(old_count,len(self.rows)):
+                row=self.rows[i]
+                self.set_row_cells(i,row,Qt.Unchecked if row['errors'] or row.get('duplicate_of') else Qt.Checked)
+            for i in changed:
+                if i>=old_count:continue
+                row=self.rows[i]
+                self.set_row_cells(i,row,Qt.Unchecked if row['errors'] or row.get('duplicate_of') else self.table.item(i,0).checkState())
+            self.table.blockSignals(False)
+            self.approve.setChecked(False);self.skip_button.hide()
+            self.render_song_info();self.selection_changed();self.filter_rows()
+            if 0<=current<len(self.rows) and not self.table.isRowHidden(current):self.table.selectRow(current)
+            self.show_details();self.update_settings_gate()
+            self.scan_metrics['last_incremental_add']=dict(metrics,retained=old_count,added=len(new))
+            self.status.setText(f'Added {len(new)} song folders; retained {old_count} existing reviews without reinspection. Review and approve before export.')
+        self.owner.run_job('Checking songs from new sources only…',work,ready,True)
     def scanned(self,result):
         from .scan_diagnostics import append_line
         diagnostic_path=getattr(self,'scan_diagnostics_path',None)
@@ -728,7 +808,7 @@ class CleanerPanel(QWidget):
         if self.owner.busy() or not self.require_applied_settings():return
         row=self.rows[index]
         changed=set(overrides);old_path=row['path']
-        manual={'manual_metadata':'metadata' in overrides or bool(row.get('manual_metadata')),'manual_audio':'audio' in overrides or bool(row.get('manual_audio'))}
+        manual={'manual_metadata':'metadata' in overrides or bool(row.get('manual_metadata')),'manual_audio':bool(overrides['audio']) if 'audio' in overrides else bool(row.get('manual_audio'))}
         path=overrides.pop('path',row['path']);audio=overrides.pop('audio',row['audio'] or None);metadata=overrides.pop('metadata',{k:v for k,v in row['metadata'].items() if k in FIELDS})
         sync_review=overrides.pop('sync_review',row.get('sync_review'))
         self.approve.setChecked(False)

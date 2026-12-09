@@ -1,7 +1,13 @@
-Active agent: none (shared-correction candidate submitted for CI); last successful Windows CI: v0.19.7.dev6 (run 48345246167); user-validated baseline: dev5.
-Updated December 9, 2026 · v0.19.7.dev7 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (incremental add candidate submitted for CI); last verified Windows CI: v0.19.7.dev6 (run 48345246167); user-validated baseline: dev5.
+Updated December 9, 2026 · v0.19.7.dev8 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.7.dev8 — Incremental addition of source folders
+
+- v0.19.7.dev7 Windows CI 48349431446 was running when this follow-up was prepared; dev6 remains last verified CI baseline, dev5 last user-confirmed.
+- Add source now inspects only new disjoint roots and appends results after successful completion, preserving existing row identity, selection, metadata and review. Repeated source selection starts no job; pending settings or an incomplete initial scan must be resolved first. Overlapping ancestor roots require a deliberate new scan. Duplicate marking runs across the combined collection; originals remain untouched. Cancellation or worker failure retains the existing review. New scan still intentionally refreshes everything; incremental detection of edits/removals within an existing source is not implemented yet.
+- Correct automatic audio flag on explicit chart change. Three regression tests added. Windows CI and real collection validation pending; no merge or release.
 
 # v0.19.7.dev7 — Share manual corrections between existing reviews
 
