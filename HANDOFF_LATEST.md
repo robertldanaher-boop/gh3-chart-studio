@@ -1,7 +1,14 @@
-Active agent: none (ChatGPT memory optimization submitted for CI); last fully successful Windows CI: v0.19.7.dev2 (run 48086900694).
-Updated December 8, 2026 · v0.19.7.dev3 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (explicit Apply workflow candidate submitted for CI); last successful Windows CI: v0.19.7.dev3 (run 48143569406).
+Updated December 9, 2026 · v0.19.7.dev4 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.7.dev4 — Explicit collection review updates
+
+- v0.19.7.dev3 passed Windows workflow 48143569406. Settings switches now queue changes without starting a job; Apply settings & update review processes the union of affected charts. Audio-only changes retain the existing instant update.
+- Workspace adoption displays source identities without running a worker or presenting the other workspace's generated charts. Apply builds a fresh workspace-specific review using valid source snapshots. Existing queues remain independent; cross-workspace propagation of subsequent manual edits is pending.
+- Pending settings gate normal and experimental exports and individual edits; cancellation retains prior review and unapplied options. Progress and reuse summary are reported. Reinspection remains sequential in this candidate; parallel recalc and session diagnostics improvements are pending.
+- Existing regression scenarios updated for the explicit Apply workflow, no tests removed. Windows CI and real collection validation pending. Keep draft PR unmerged.
 
 # v0.19.7.dev3 — Reduce chart-copy memory duplication
 

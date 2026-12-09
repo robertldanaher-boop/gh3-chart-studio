@@ -66,17 +66,23 @@ def test_meter_toggle_inspects_only_affected_and_restores_blocker(app,tmp_path,m
     panel.sysex_cleanup.setChecked(True)
     panel.dense_cleanup.setChecked(True)
     assert calls==[] and not w.busy()
-    panel.odd_meter_cleanup.setChecked(True);wait(w)
+    panel.odd_meter_cleanup.setChecked(True)
+    assert calls==[] and not w.busy() and not panel.export_button.isEnabled()
+    panel.apply_settings_button.click();wait(w)
     assert calls==[(str(odd),None)]
     assert any(r is normal for r in panel.rows)
     assert not next(r for r in panel.rows if r['path']==str(odd))['errors']
-    panel.odd_meter_cleanup.setChecked(False);wait(w)
+    panel.odd_meter_cleanup.setChecked(False)
+    assert not w.busy()
+    panel.apply_settings_button.click();wait(w)
     assert calls==[(str(odd),None),(str(odd),None)]
     assert next(r for r in panel.rows if r['path']==str(odd))['meter_test']
     # A cancelled option change must not allow results from an older policy.
     monkeypatch.setattr(w,'run_job',lambda label,work,ready,cancellable:ready(work(lambda:True)))
     panel.odd_meter_cleanup.setChecked(True)
-    assert not panel.odd_meter_cleanup.isChecked()
+    panel.apply_settings_button.click()
+    assert panel.odd_meter_cleanup.isChecked() and panel.settings_pending()
+    assert not panel.export_button.isEnabled()
     assert next(r for r in panel.rows if r['path']==str(odd))['meter_test']
     assert 'cancelled' in panel.status.text()
     w.close();app.processEvents()

@@ -97,6 +97,12 @@ def test_switching_workspaces_reuses_the_scan(app, tmp_path, monkeypatch):
     assert w.adapt.mode.currentIndex() == 1 and bulk.root == w.cleaner.root
     assert len(bulk.rows) == 4 and searches == [1]                    # no second folder search
     assert 'Folder search reused' in bulk.status.text()
+    assert not w.busy() and bulk.settings_pending()
+    assert all(row['song'] is None for row in bulk.rows)
+    assert not bulk.export_button.isEnabled()
+    bulk.apply_settings_button.click();wait(w)
+    assert not bulk.settings_pending() and searches==[1]
+    assert all(row['song'] is not None for row in bulk.rows)
 
     w.tabs.setCurrentWidget(w.cleaner); QTest.qWait(20); wait(w)       # back again: nothing re-run
     assert len(w.cleaner.rows) == 4 and searches == [1] and not w.busy()
@@ -112,7 +118,9 @@ def test_prepare_source_change_rechecks_without_folder_search(app, tmp_path, mon
     assert bulk.rows[1]['manual_metadata']
     searches = []
     monkeypatch.setattr(cleaner_gui, 'discover_charts', lambda *a, **k: searches.append(1) or [])
-    bulk.bulk_source.setCurrentText('Expert'); wait(w)
+    bulk.bulk_source.setCurrentText('Expert')
+    assert not w.busy() and bulk.settings_pending()
+    bulk.apply_settings_button.click();wait(w)
     assert searches == [] and len(bulk.rows) == 3
     assert bulk.rows[1]['metadata']['Name'] == 'Edited Title'          # user edit kept
     assert bulk.rows[0]['metadata']['Name'] == 'Song 0'                # others re-detected

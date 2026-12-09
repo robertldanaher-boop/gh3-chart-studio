@@ -40,6 +40,7 @@ class CleanerPanel(QWidget):
             owner.collection_session={'hashes':default_cache(),'discoveries':{}}
         self.session=owner.collection_session;self.fingerprint_cache=self.session['hashes']
         self._compatibility_pending=None
+        self._applied_options=None;self._adopted_pending=False
         from .workspace import StepStrip,heading
         outer=QVBoxLayout(self);outer.setContentsMargins(18,14,18,14);outer.setSpacing(8)
         self.workflow_heading=heading(
@@ -53,11 +54,11 @@ class CleanerPanel(QWidget):
         if four_fret:
             # Hidden stacked pages also contribute their minimum width to the window.
             # Keep this explanation wrappable with Windows fonts and larger text.
-            self.bulk_source_hint=QLabel('Automatic Medium + Easy generation — source difficulty (changing this rescans)')
+            self.bulk_source_hint=QLabel('Automatic Medium + Easy generation — source difficulty (apply settings to update the review)')
             self.bulk_source_hint.setObjectName('bulkSourceHint');self.bulk_source_hint.setWordWrap(True)
             # A wrapped label must not shrink below its height-for-width hint.
             self.bulk_source_hint.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Minimum)
-            self.bulk_source.currentIndexChanged.connect(self.rescan_bulk);self.bulk_sustains.toggled.connect(self.rescan_bulk)
+            self.bulk_source.currentIndexChanged.connect(self.settings_changed);self.bulk_sustains.toggled.connect(self.settings_changed)
         else:self.bulk_source.hide();self.bulk_sustains.hide()
         self.steps=StepStrip(['Choose songs','Review','Export']);outer.addWidget(self.steps)
         scroll=QScrollArea();scroll.setWidgetResizable(True);outer.addWidget(scroll,1)
@@ -66,23 +67,27 @@ class CleanerPanel(QWidget):
             content.addWidget(self.bulk_source_hint);content.addWidget(self.bulk_source);content.addWidget(self.bulk_sustains)
         self.sysex_cleanup=QCheckBox('Allow reviewed MIDI SysEx removal')
         self.sysex_cleanup.setToolTip('Opt in to remove unsupported guitar SysEx messages in MIDI input. Note timing is retained, but special gameplay mechanics may be lost.')
-        self.sysex_cleanup.toggled.connect(lambda checked:self.refresh_compatibility('strip_guitar_sysex',self.sysex_cleanup,checked))
+        self.sysex_cleanup.toggled.connect(self.settings_changed)
         content.addWidget(self.sysex_cleanup)
         self.odd_meter_cleanup=QCheckBox('Allow reviewed odd-meter conversion to 4/4')
         self.odd_meter_cleanup.setToolTip('Opt in to replace otherwise unsupported meters such as 7/8 with 4/4. Note ticks and BPM are preserved, but bar grouping and meter-dependent gameplay may change.')
-        self.odd_meter_cleanup.toggled.connect(lambda checked:self.refresh_compatibility('neutralize_odd_meters',self.odd_meter_cleanup,checked))
+        self.odd_meter_cleanup.toggled.connect(self.settings_changed)
         content.addWidget(self.odd_meter_cleanup)
         self.dense_cleanup=QCheckBox('Allow reviewed high-note-count Wii test conversion')
         self.dense_cleanup.setToolTip('Opt in to lower over-3500-gem difficulties to 3400 for a separate test. This alters gameplay note patterns; original files stay unchanged.')
-        self.dense_cleanup.toggled.connect(lambda checked:self.refresh_compatibility('reduce_dense',self.dense_cleanup,checked))
+        self.dense_cleanup.toggled.connect(self.settings_changed)
         content.addWidget(self.dense_cleanup)
         self.keep_audio=QCheckBox('Keep original song audio when possible (faster, no quality loss)')
         self.keep_audio.setChecked(True)
         self.keep_audio.setToolTip('An Ogg Vorbis recording that needs no timing change is copied byte-for-byte. '
                                    'Its title/artist tags are then left as they are; GH3 and TheGHOST do not read them. '
                                    'Turn off to re-encode every song so its tags match the song details.')
-        self.keep_audio.toggled.connect(self.refresh_audio_plan)
+        self.keep_audio.toggled.connect(self.audio_setting_changed)
         content.addWidget(self.keep_audio)
+        self.apply_settings_button=QPushButton('Apply settings & update review')
+        self.apply_settings_button.setToolTip('Apply all changed chart settings in one operation. No new folder search.')
+        self.apply_settings_button.clicked.connect(self.apply_settings)
+        self.apply_settings_button.setEnabled(False);content.addWidget(self.apply_settings_button)
         row=QHBoxLayout();content.addLayout(row)
         self.scan_button=QPushButton('Choose song collection / parent folder…');self.scan_button.clicked.connect(self.browse);row.addWidget(self.scan_button)
         self.source_label=QLabel('Select the top-level collection folder; all nested song subfolders are searched.' if four_fret else 'Drop a parent collection folder here; nested subfolders are scanned recursively.');self.source_label.setObjectName('muted');self.source_label.setWordWrap(True);row.addWidget(self.source_label,1)
@@ -159,6 +164,72 @@ class CleanerPanel(QWidget):
         if self.four_fret:
             options.update(medium_source=self.bulk_source.currentText(),preserve_sustains=self.bulk_sustains.isChecked())
         return options
+    def settings_pending(self):
+        return bool(self.rows) and (self._adopted_pending or
+            (self._applied_options is not None and self.inspection_options()!=self._applied_options))
+
+    def update_settings_gate(self):
+        pending=self.settings_pending()
+        busy=self.owner.busy()
+        self.apply_settings_button.setEnabled(not busy and pending)
+        self.approve.setEnabled(not busy and not pending)
+        self.export_button.setEnabled(not busy and bool(self.rows) and not pending)
+        for widget in (self.metadata_button,self.audio_button,self.chart_button,
+                       self.test_export_button,self.meter_test_button,self.skip_button):
+            widget.setEnabled(not busy and not pending)
+        if pending:self.sync_button.setEnabled(False)
+
+    def settings_changed(self,*args):
+        if not self.rows:return
+        self.approve.setChecked(False);self.skip_button.hide()
+        self.update_settings_gate()
+        self.status.setText('Settings pending — click Apply settings & update review. No scan started.'
+                            if self.settings_pending() else 'Settings match the current review. Approve again before export.')
+
+    def audio_setting_changed(self,*args):
+        if not self.rows or self.owner.busy():return
+        if self._adopted_pending or (self._applied_options is not None and
+            any(self.inspection_options().get(k)!=v for k,v in self._applied_options.items() if k!='keep_original_audio')):
+            self.settings_changed();return
+        self.refresh_audio_plan()
+        if self._applied_options is not None:
+            self._applied_options['keep_original_audio']=self.keep_audio.isChecked()
+        self.update_settings_gate()
+
+    def apply_settings(self,*args):
+        if self.owner.busy() or not self.settings_pending():return
+        options=self.inspection_options()
+        previous=self._applied_options or {}
+        changed={k for k,v in options.items() if previous.get(k)!=v}
+        all_songs=self._adopted_pending or bool(changed & {'medium_source','preserve_sustains'})
+        compat=changed & {'strip_guitar_sysex','neutralize_odd_meters','reduce_dense'}
+        targets=[(i,r) for i,r in enumerate(self.rows)
+                 if Path(r['path']).suffix.lower() in ('.chart','.mid','.midi')
+                 and (all_songs or any(compatibility_affected(r,k) for k in compat))]
+        self.approve.setChecked(False)
+        self.owner.goal='orange' if self.four_fret else 'clean'
+        self.owner.log_line(f'APPLY_SETTINGS changed={sorted(changed)} affected={len(targets)} total={len(self.rows)}')
+        def complete():
+            self._adopted_pending=False
+            self._applied_options=dict(options)
+            if 'keep_original_audio' in changed:
+                self.refresh_audio_plan(force=True)
+            self.update_settings_gate()
+        if not targets:
+            complete()
+            self.status.setText('Settings applied. No affected charts need rechecking.')
+            return
+        self.reinspect(targets,
+            f'Applying settings to {len(targets)} songs (no folder search)…',
+            'Updated {updated} songs without rescanning the folder: {ready} ready, {remaining} blocked. Review and approve before export.',
+            check_repaired=True,fresh=True,atomic_compatibility=True,on_complete=complete)
+
+    def require_applied_settings(self):
+        if not self.settings_pending():return True
+        self.approve.setChecked(False)
+        self.status.setText('Apply pending settings before editing or exporting this review.')
+        return False
+
     def rescan_bulk(self,*args):
         """Prepare's source difficulty or sustain option changed: re-check every song
         in the current queue (same files, kept song details/audio/timing choices)
@@ -167,9 +238,9 @@ class CleanerPanel(QWidget):
         if not self.rows:return
         self.reinspect([(i,row) for i,row in enumerate(self.rows)],'Re-checking all songs for the new Prepare settings (no folder search; unchanged files are not re-read for hashing)…',
                        'Updated {updated} songs for the new Prepare settings without rescanning the folder: {ready} ready, {remaining} blocked.',fresh=True)
-    def refresh_audio_plan(self,*args):
+    def refresh_audio_plan(self,*args,force=False):
         """Update audio-tag review from existing headers; never inspect files."""
-        if not self.root or not self.rows or self.owner.busy():return
+        if not self.root or not self.rows or (self.owner.busy() and not force):return
         self.approve.setChecked(False)
         self.skip_button.hide()
         actions={'remove empty audio tag','set audio tag from song details'}
@@ -213,7 +284,7 @@ class CleanerPanel(QWidget):
         self.reinspect(targets,f'Rechecking {len(targets)} affected songs only; other scan results remain unchanged.',
                        'Updated {updated} affected songs without rescanning the collection: {cleared} newly ready, {remaining} still blocked. Review changes and approve before export.',
                        check_repaired=True,fresh=True,atomic_compatibility=True)
-    def reinspect(self,targets,start_message,done_message,check_repaired=False,fresh=False,atomic_compatibility=False):
+    def reinspect(self,targets,start_message,done_message,check_repaired=False,fresh=False,atomic_compatibility=False,on_complete=None):
         """Re-run inspection for [(index,row)] with current options; update rows in place.
 
         fresh=True re-detects song details and audio like a new scan, keeping only what
@@ -243,11 +314,12 @@ class CleanerPanel(QWidget):
                 for flag in ('manual_metadata','manual_audio'):
                     if row.get(flag):refreshed[flag]=True
                 updated.append((index,refreshed))
+                if self.owner.worker is not None:self.owner.worker.progress.emit(len(updated),len(targets),Path(row['path']).parent.name)
             return updated
         def ready(updated):
             if atomic_compatibility and len(updated)!=len(targets):
                 self._rollback_compatibility()
-                self.status.setText('Compatibility change cancelled; previous option and review results retained.')
+                self.status.setText('Settings update cancelled; previous review retained. Apply settings again.' if on_complete else 'Compatibility change cancelled; previous option and review results retained.')
                 return
             was_blocked={i:bool(row.get('errors')) for i,row in targets}
             self.update_rows(updated)
@@ -264,7 +336,9 @@ class CleanerPanel(QWidget):
             if len(updated)<len(targets):message=f'Cancelled after {len(updated)} of {len(targets)} songs; the rest keep their previous results. '+message
             self.status.setText(message)
             if atomic_compatibility:self._compatibility_pending=None
-        self.owner.run_job('Re-checking songs…',work,ready,True)
+            if on_complete:on_complete()
+            self.owner.log_line(f'REVIEW_UPDATE processed={len(updated)} source_reused={sum(bool(r.get("source_reused")) for _,r in updated)}')
+        self.owner.run_job('Applying settings…' if on_complete else 'Re-checking songs…',work,ready,True)
 
     def filter_rows(self,*args):
         query=self.search.text().casefold().strip();mode=self.filter.currentIndex()
@@ -320,9 +394,23 @@ class CleanerPanel(QWidget):
         other=getattr(other,'bulk',other)
         roots=list(getattr(other,'roots',None) or ([other.root] if getattr(other,'root',None) else []))
         if not roots or not getattr(other,'rows',None) or any(str(r) not in self.session['discoveries'] for r in roots):return False
-        snapshots={str(Path(r['path']).parent):r['source_snapshot'] for r in other.rows
-                   if r.get('source_snapshot') and not r.get('manual_audio') and not r.get('manual_metadata') and not r.get('sync_review')}
-        self.scan(roots,reuse_discovery=True,source_snapshots=snapshots);return True
+        # Show source identities only, never the other workspace's generated chart.
+        # No worker, source parsing, or folder search occurs on a tab switch.
+        self.roots=roots;self.root=roots[0];self._adopted_pending=True
+        self._applied_options=None;self.last_output=None
+        self.rows=[]
+        for old in other.rows:
+            row={k:old[k] for k in ('path','audio','source_root','source_snapshot','manual_audio','manual_metadata','sync_review') if k in old}
+            row.update(metadata=dict(old['metadata']),hashes=dict(old.get('hashes',{})),
+                       warnings=[],changes=[],song=None,
+                       errors=['Review pending — apply settings for this workspace'] if Path(old['path']).suffix.lower() in ('.chart','.mid','.midi') else list(old['errors']))
+            self.rows.append(row)
+        self.source_label.setText(f'{len(roots)} source folder(s) · {len(self.rows)} songs loaded')
+        self.output_path.setText(str(self.default_export_destination()))
+        self.approve.setChecked(False);self.render();self.steps.set_step(1)
+        self.update_settings_gate()
+        self.status.setText('Folder search reused. Collection loaded without processing; click Apply settings & update review.')
+        return True
     def browse(self):
         path=QFileDialog.getExistingDirectory(self,'Choose a song folder or parent directory')
         if path:self.scan(path)
@@ -345,7 +433,8 @@ class CleanerPanel(QWidget):
         self.source_label.setText(self.root.name or str(self.root) if len(roots)==1 else f'{len(roots)} sources: '+', '.join(r.name or str(r) for r in roots))
         self.source_label.setToolTip('\n'.join(str(r) for r in roots))
         self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
-        options=dict(self.inspection_options(),capture_source=True);metrics=self.scan_metrics
+        self._adopted_pending=False;self._applied_options=self.inspection_options()
+        options=dict(self._applied_options,capture_source=True);metrics=self.scan_metrics
         from .scan_checkpoints import ScanCheckpoints
         checkpoints=ScanCheckpoints(options)
         diagnostics=ScanDiagnostics()
@@ -419,7 +508,7 @@ class CleanerPanel(QWidget):
             self.fingerprint_cache.flush()
         duplicates=mark_duplicates(rows) and sum(1 for r in rows if r.get('duplicate_of'))
         problems=self.scan_metrics.get('scan_problems',0)
-        self.rows=rows;self.render();self.steps.set_step(1)
+        self.rows=rows;self.render();self.steps.set_step(1);self.update_settings_gate()
         self.retry_scan.setVisible(bool(problems or self.scan_metrics.get('cancelled')))
         if problems:self.owner.log_line(f'COLLECTION REVIEW: {problems} song folders failed inspection; Resume / Retry Failed Songs is available.')
         if diagnostic_path:append_line(diagnostic_path,f'GUI_RENDER_FINISHED rows={len(rows)}')
@@ -534,10 +623,10 @@ class CleanerPanel(QWidget):
         return index if 0<=index<len(self.rows) else None
     def show_details(self,*args):
         index=self.selected()
-        self.sync_button.setEnabled(index is not None and bool(self.rows[index].get('sync_source')) and bool(self.rows[index].get('audio_format')) and not self.owner.busy())
+        self.sync_button.setEnabled(index is not None and bool(self.rows[index].get('sync_source')) and bool(self.rows[index].get('audio_format')) and not self.owner.busy() and not self.settings_pending())
         if index is None:self.details.clear();return
         row=self.rows[index]
-        lines=['NEEDS CORRECTION' if row['errors'] else 'READY FOR YOUR REVIEW',
+        lines=['SETTINGS PENDING — previous review not approved' if self.settings_pending() else 'NEEDS CORRECTION' if row['errors'] else 'READY FOR YOUR REVIEW',
                'Song: '+(row['metadata'].get('Name','') or Path(row['path']).parent.name),
                'Artist: '+(row['metadata'].get('Artist','') or '(missing)'),
                'Audio: '+(Path(row['audio']).name if row['audio'] else '(needs matching recording)'),'',
@@ -560,7 +649,7 @@ class CleanerPanel(QWidget):
         lines+=['','SOURCE: '+row['path']]
         self.details.setPlainText('\n'.join(lines))
     def recheck(self,index,**overrides):
-        if self.owner.busy():return
+        if self.owner.busy() or not self.require_applied_settings():return
         row=self.rows[index]
         manual={'manual_metadata':'metadata' in overrides or bool(row.get('manual_metadata')),'manual_audio':'audio' in overrides or bool(row.get('manual_audio'))}
         path=overrides.pop('path',row['path']);audio=overrides.pop('audio',row['audio'] or None);metadata=overrides.pop('metadata',{k:v for k,v in row['metadata'].items() if k in FIELDS})
@@ -629,7 +718,7 @@ class CleanerPanel(QWidget):
         path=QFileDialog.getExistingDirectory(self,'Choose where cleaned song folders will be saved',self.output_path.text())
         if path:self.output_path.setText(path)
     def browse_export(self):
-        if self.owner.busy():return
+        if self.owner.busy() or not self.require_applied_settings():return
         if not self.rows:self.status.setText('Choose a folder to scan first.');return
         if not any(self.table.item(i,0).checkState()==Qt.Checked for i in range(len(self.rows))):self.status.setText('No songs checked. Click Select all or check individual rows.');return
         if not self.approve.isChecked():self.status.setText('Check the review approval above, then use the export button.');return
@@ -664,6 +753,7 @@ class CleanerPanel(QWidget):
         self.export_to(Path(self.output_path.text().strip()),skip_blocked=True)
     def export_time_signature_tests(self):
         from .cleaner import export_meter_tests
+        if not self.require_applied_settings():return
         if self.owner.busy() or not self.approve.isChecked():
             self.status.setText('Review and approve changes before experimental export.');return
         if not self.output_path.text().strip():return
@@ -692,7 +782,7 @@ class CleanerPanel(QWidget):
 
     def export_reviewed_tests(self):
         """Stage only explicitly reviewed compatibility repairs outside normal output."""
-        if self.owner.busy() or not self.rows:return
+        if self.owner.busy() or not self.rows or not self.require_applied_settings():return
         if not self.approve.isChecked():
             self.status.setText('Review the changes and check the approval box before test export.');return
         if not self.root:return
@@ -711,7 +801,7 @@ class CleanerPanel(QWidget):
         self.export_to(destination,selected_rows=candidates)
 
     def export_to(self,path,skip_blocked=False,selected_rows=None):
-        if self.owner.busy() or not self.approve.isChecked():return
+        if self.owner.busy() or not self.require_applied_settings() or not self.approve.isChecked():return
         selected=list(selected_rows) if selected_rows is not None else [row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked]
         skipped=[row for row in selected if row['errors'] or row['song'] is None] if skip_blocked else []
         selected=[row for row in selected if row not in skipped and not row.get('meter_test')]
@@ -758,7 +848,7 @@ class CleanerPanel(QWidget):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
         for widget in (self.bulk_source,self.bulk_sustains,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
-        self.export_button.setEnabled(not busy and bool(self.rows))
+        self.update_settings_gate()
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)
         if not busy:

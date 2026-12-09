@@ -1,3 +1,10 @@
+# v0.19.7.dev4 — Explicit collection review updates
+
+- v0.19.7.dev3 passed Windows workflow 48143569406. Settings switches now queue changes without starting a job; Apply settings & update review processes the union of affected charts. Audio-only changes retain the existing instant update.
+- Workspace adoption displays source identities without running a worker or presenting the other workspace's generated charts. Apply builds a fresh workspace-specific review using valid source snapshots. Existing queues remain independent; cross-workspace propagation of subsequent manual edits is pending.
+- Pending settings gate normal and experimental exports and individual edits; cancellation retains prior review and unapplied options. Progress and reuse summary are reported. Reinspection remains sequential in this candidate; parallel recalc and session diagnostics improvements are pending.
+- Existing regression scenarios updated for the explicit Apply workflow, no tests removed. Windows CI and real collection validation pending. Keep draft PR unmerged.
+
 # v0.19.7.dev3 — Reduce chart-copy memory duplication
 
 - v0.19.7.dev2 passed Windows run 48086900694: 518 full-suite tests and 30 additional venv tests; source ZIP artifact 16181130167.

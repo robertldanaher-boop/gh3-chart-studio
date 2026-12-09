@@ -1,6 +1,6 @@
-# GH3 Chart Studio 0.19.7.dev3 (review branch) — Wii chart workshop
+# GH3 Chart Studio 0.19.7.dev4 (review branch) — Wii chart workshop
 
-**Collection efficiency candidate (stage 3 memory optimization):** Frozen note and phrase values are shared during independent chart copies; mutable containers remain isolated. Windows CI and large-collection benchmarks pending.
+**Collection workflow candidate:** Change settings freely, then click Apply settings & update review. Workspace switches load identities without starting processing. Windows CI pending.
 
 **Streamlined workspace:** Home → Prepare my songs. Choose chart or folder from one toolbar, review, then export. Clean only is the secondary option when you want to retain existing difficulty choices. [Windows steps](docs/M13_RELEASE.md).
 
