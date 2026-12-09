@@ -66,7 +66,13 @@ def test_compatibility_refresh_keeps_selection_and_untouched_rows(app, tmp_path)
     panel.table.setCurrentCell(last, 1)
     untouched = [panel.table.item(i, c) for i in range(len(paths)) if i != blocked for c in range(5)]
 
-    panel.odd_meter_cleanup.setChecked(True); wait(w); app.processEvents()   # toggled -> refresh_compatibility
+    panel.odd_meter_cleanup.setChecked(True)
+    assert not w.busy() and panel.settings_pending()
+    assert panel.rows[blocked]['errors']                         # no implicit processing
+    assert not panel.export_button.isEnabled()
+    assert panel.table.currentRow() == last
+    panel.apply_settings_button.click(); wait(w); app.processEvents()
+    assert not panel.settings_pending()
 
     assert not panel.rows[blocked]['errors'], panel.rows[blocked]['errors']
     assert panel.table.item(blocked, 0).checkState() == Qt.Checked           # newly ready -> offered
