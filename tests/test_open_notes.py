@@ -47,3 +47,14 @@ def test_overlap_is_reviewed_and_other_markers_retained():
     assert cleaned.tracks['Medium'][0].length==48
     assert any(c['action']=='shorten sustain' for c in review['changes'])
     assert not review['remaining_errors']
+
+
+def test_complete_conversion_directly_accepts_open_only_source():
+    source=Song(tracks={'Expert':[]},modifiers={'Expert':[(0,'N 7 0'),(48,'N 7 24')]})
+    before=copy.deepcopy(source)
+    result,report=complete_conversion(source,'Expert',open_note_mode='hopo')
+    assert source==before
+    assert report['open_note_mode']=='hopo'
+    assert sum(c['action']=='replace open note' for c in report['all_difficulty_cleanup']['changes'])==2
+    for d in ('Expert','Hard','Medium','Easy'):
+        assert result.tracks[d]==[Note(0,0),Note(48,1,24)]

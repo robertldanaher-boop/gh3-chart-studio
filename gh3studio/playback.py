@@ -46,7 +46,7 @@ class Highway(QWidget):
 
 class PlaybackPanel(QWidget):
     def __init__(self,owner):
-        super().__init__();self.owner=owner;self.current=None;self.undo_stack=[];self.redo_stack=[];self.pending_play=False;self.audio_name="";self.sustain_source=None
+        super().__init__();self.owner=owner;self.current=None;self.undo_stack=[];self.redo_stack=[];self.pending_play=False;self.audio_name="";self.sustain_source=None;self.sustain_open_note_mode='remove'
         self.player=QMediaPlayer(self);self.output=QAudioOutput(self);self.player.setAudioOutput(self.output);self.output.setVolume(.7)
         outer=QVBoxLayout(self);outer.setContentsMargins(0,0,0,0)
         scroll=QScrollArea();scroll.setWidgetResizable(True);outer.addWidget(scroll)
@@ -210,11 +210,11 @@ class PlaybackPanel(QWidget):
         if self.owner.busy() or self.sustain_source is None:return
         self.sustain_seed.setValue((self.sustain_seed.value()+1)%2147483648)
         self.orange_sustains.setChecked(True)
-        self.remove_orange(source=self.sustain_source)
-    def remove_orange(self,checked=False,*,source=None):
+        self.remove_orange(source=self.sustain_source,open_note_mode=self.sustain_open_note_mode)
+    def remove_orange(self,checked=False,*,source=None,open_note_mode='remove'):
         if self.owner.busy() or not self.current:return
         song,difficulty=source or self.current
-        self.sustain_source=(song,difficulty)
+        self.sustain_source=(song,difficulty);self.sustain_open_note_mode=open_note_mode
         seed=self.sustain_seed.value()
         transfer_sustains=self.orange_sustains.isChecked()
         self.owner.converted=None;self.owner.report=None;self.rebuild()
@@ -225,7 +225,7 @@ class PlaybackPanel(QWidget):
             self.owner.refresh_preview();self.owner.log_line(str(self.owner.report))
             self.status.setText(f"Removed {self.owner.report['removed_orange_gems']} Orange gems; transferred {self.owner.report.get('transferred_orange_sustains',0)} sustains across four frets. Three-fret Easy also created; all four difficulties populated. Review/export the new copy.")
             self.owner.audio.show_listen()
-        self.owner.run_job('Copying selected difficulty without Orange…',lambda cancel:complete_conversion(song,difficulty,strict=False,randomize_orange_sustains=transfer_sustains,sustain_seed=seed),ready)
+        self.owner.run_job('Copying selected difficulty without Orange…',lambda cancel:complete_conversion(song,difficulty,strict=False,randomize_orange_sustains=transfer_sustains,sustain_seed=seed,open_note_mode=open_note_mode),ready)
     def rebuild(self,*args):
         report=self.owner.report or {}
         if self.current:

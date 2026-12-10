@@ -1,7 +1,14 @@
-Active agent: none (enhanced MIDI candidate submitted for CI); last verified Windows CI: dev9 (48412105179); user-validated baseline: dev5.
-Updated December 10, 2026 · v0.19.7.dev10 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (single-song candidate submitted for CI); last verified Windows CI: dev10 (48557416946); user-validated baseline: dev5.
+Updated December 10, 2026 · v0.19.7.dev11 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.7.dev11 — Single-song Prepare open-note integration
+
+- Dev10 Windows CI run 48557416946 passed; Python artifact 16409549965 and installer 16410433890 available. Download contents not independently checked.
+- One-song Prepare now exposes the shared open-note choices, passes the selected mode through complete_conversion, and retains it when regenerating Orange sustain placement. Open-only Expert/Hard sources become selectable with a replacement mode. Changing open-note mode invalidates old prepared output; original song stays untouched.
+- The shared conversion service can apply replacement before source validation and includes the changes in its cleanup report. Collection preprocessing still runs before choosing the source difficulty; no double replacement. Legacy removal remains default.
+- GUI and service regressions added. Windows CI and actual gameplay pending. No merge/tag/release.
 
 # v0.19.7.dev10 — Enhanced MIDI opens and single-chart cleanup
 

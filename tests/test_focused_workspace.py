@@ -208,3 +208,24 @@ def test_shared_prepare_toolbar_replaces_duplicate_folder_picker(app):
         assert not w.adapt.bulk.scan_button.isVisible()
     assert 'Prepare && export' in w.adapt.bulk.export_button.text()
     w.close()
+
+
+def test_single_prepare_open_only_and_policy_invalidates_output(tmp_path,app):
+    source=Song(metadata={'Name':'Open Study','Artist':'Fixture'},tracks={'Expert':[]},
+        modifiers={'Expert':[(0,'N 7 0'),(48,'N 7 24')]})
+    chart=tmp_path/'open.chart';write_chart(source,chart)
+    before=chart.read_bytes()
+    w=Window();w.show();w.start_guided('orange',chart);wait(w)
+    assert w.song is not None
+    assert not w.adapt.create_button.isEnabled()
+    w.adapt.open_note_mode.setCurrentIndex(w.adapt.open_note_mode.findData('hopo'))
+    assert w.adapt.source.currentText()=='Expert' and w.adapt.create_button.isEnabled()
+    w.adapt.create_button.click();wait(w)
+    assert w.report['open_note_mode']=='hopo'
+    assert w.converted.tracks['Medium']==[Note(0,0),Note(48,1,24)]
+    assert w.song.tracks['Expert']==[] and chart.read_bytes()==before
+    w.adapt.open_note_mode.setCurrentIndex(w.adapt.open_note_mode.findData('green'))
+    assert w.converted is None and not w.adapt.export_button.isEnabled()
+    w.adapt.create_button.click();wait(w)
+    assert w.converted.tracks['Medium']==[Note(0,0),Note(48,0,24)]
+    w.close()

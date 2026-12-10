@@ -1,3 +1,10 @@
+# v0.19.7.dev11 — Single-song Prepare open-note integration
+
+- Dev10 Windows CI run 48557416946 passed; Python artifact 16409549965 and installer 16410433890 available. Download contents not independently checked.
+- One-song Prepare now exposes the shared open-note choices, passes the selected mode through complete_conversion, and retains it when regenerating Orange sustain placement. Open-only Expert/Hard sources become selectable with a replacement mode. Changing open-note mode invalidates old prepared output; original song stays untouched.
+- The shared conversion service can apply replacement before source validation and includes the changes in its cleanup report. Collection preprocessing still runs before choosing the source difficulty; no double replacement. Legacy removal remains default.
+- GUI and service regressions added. Windows CI and actual gameplay pending. No merge/tag/release.
+
 # v0.19.7.dev10 — Enhanced MIDI opens and single-chart cleanup
 
 - Dev9 Windows run 48412105179 succeeded; source ZIP artifact 16338162662 and installer artifact 16339240721 exist. Download contents not independently inspected. Keep draft PR #2 unmerged.

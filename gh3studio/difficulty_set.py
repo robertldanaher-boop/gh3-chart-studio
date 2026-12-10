@@ -3,7 +3,7 @@ from copy import deepcopy
 import random
 from .model import Note, ChartError
 from .sustain_index import SustainIndex
-from .editing import remove_orange_to_medium, prepare_cleanup
+from .editing import remove_orange_to_medium, prepare_cleanup, replace_open_notes, OPEN_NOTE_MODES
 
 
 def limited_track(song,source,target,lanes,preserve_sustains,seed):
@@ -38,8 +38,11 @@ def limited_track(song,source,target,lanes,preserve_sustains,seed):
                      remapped_all_events_to_avoid_empty=fallback,repairs=review['changes'])
 
 
-def complete_conversion(song,source,*,strict=False,randomize_orange_sustains=True,sustain_seed=0):
+def complete_conversion(song,source,*,strict=False,randomize_orange_sustains=True,sustain_seed=0,open_note_mode='remove'):
     """Medium four lanes, Easy three lanes; retain or fill Hard and Expert."""
+    if open_note_mode not in OPEN_NOTE_MODES:raise ChartError('Unknown open-note conversion mode')
+    open_changes=[]
+    if open_note_mode!='remove':song,open_changes=replace_open_notes(song,open_note_mode)
     if source not in ('Expert','Hard','Medium','Easy') or not song.tracks.get(source):raise ChartError('Select a nonempty source track')
     try:
         result,report=remove_orange_to_medium(song,source,strict=strict,
@@ -64,7 +67,8 @@ def complete_conversion(song,source,*,strict=False,randomize_orange_sustains=Tru
     if any(a['needs_review'] for a in anchors):raise ChartError('Tempo anchors disagree with the BPM map; review synchronization')
     result.anchors=[]
     result,cleanup=prepare_cleanup(result,strip_markers=True,trim_sustains=True)
-    cleanup['changes']=anchors+cleanup['changes']
+    cleanup['changes']=open_changes+anchors+cleanup['changes']
+    report['open_note_mode']=open_note_mode
     if cleanup['remaining_errors']:raise ChartError('\n'.join(cleanup['remaining_errors']))
     report['all_difficulty_cleanup']=cleanup
     report['operation']='convert-and-clean-all'
