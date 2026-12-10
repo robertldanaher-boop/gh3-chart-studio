@@ -78,9 +78,10 @@ class CleanerPanel(QWidget):
         self.dense_cleanup.toggled.connect(self.settings_changed)
         content.addWidget(self.dense_cleanup)
         self.open_note_mode=QComboBox()
-        for label,value in [('Remove open notes (legacy)','remove'),('Smart fret replacement','smart'),('HOPO-preferred replacement','hopo'),('Green fret replacement','green')]:
+        from .editing import OPEN_NOTE_CHOICES
+        for label,value in OPEN_NOTE_CHOICES:
             self.open_note_mode.addItem(label,value)
-        self.open_note_mode.setToolTip('Replace unsupported chart open gems at their original ticks. Existing fretted onsets take priority; sustain repairs are reviewed. HOPO preference is modeled, not guaranteed in-game. MIDI open encoding is not supported.')
+        self.open_note_mode.setToolTip('Replace unsupported chart open gems at their original ticks. Existing fretted onsets take priority; sustain repairs are reviewed. HOPO preference is modeled, not guaranteed in-game. MIDI requires the explicit [ENHANCED_OPENS] tag; unrecognized encodings are not guessed.')
         self.open_note_mode.currentIndexChanged.connect(self.settings_changed)
         content.addWidget(QLabel('Open-note handling'));content.addWidget(self.open_note_mode)
         self.keep_audio=QCheckBox('Keep original song audio when possible (faster, no quality loss)')

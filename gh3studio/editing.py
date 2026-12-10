@@ -10,7 +10,11 @@ from .audio_chart import TempoClock
 
 
 
-OPEN_NOTE_MODES = ('remove', 'smart', 'hopo', 'green')
+OPEN_NOTE_CHOICES = (('Remove open notes (legacy)','remove'),
+                     ('Smart fret replacement','smart'),
+                     ('HOPO-preferred replacement','hopo'),
+                     ('Green fret replacement','green'))
+OPEN_NOTE_MODES = tuple(value for _,value in OPEN_NOTE_CHOICES)
 
 
 def open_note_marker(marker):

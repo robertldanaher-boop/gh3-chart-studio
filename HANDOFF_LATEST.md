@@ -1,7 +1,14 @@
-Active agent: none (open-note candidate submitted for CI); last verified Windows CI: dev8 (48350419301); user-validated baseline: dev5.
-Updated December 9, 2026 · v0.19.7.dev9 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (enhanced MIDI candidate submitted for CI); last verified Windows CI: dev9 (48412105179); user-validated baseline: dev5.
+Updated December 10, 2026 · v0.19.7.dev10 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.7.dev10 — Enhanced MIDI opens and single-chart cleanup
+
+- Dev9 Windows run 48412105179 succeeded; source ZIP artifact 16338162662 and installer artifact 16339240721 exist. Download contents not independently inspected. Keep draft PR #2 unmerged.
+- Explicit [ENHANCED_OPENS] MIDI guitar-track text allows pitches one below each difficulty's green fret (59/71/83/95) to be retained as timed N 7 markers in cleanup-aware imports; strict ordinary MIDI imports and unmarked MIDI remain blocked. No SysEx open decoding is claimed. Reference: https://github.com/raynebc/editor-on-fire/issues/320.
+- The advanced single-chart cleanup dialog shares the existing replacement algorithm and option labels; source file and original in-memory song stay untouched. Collection defaults remain legacy removal. Single-song automatic Prepare integration beyond reviewed cleanup remains to be verified.
+- New synthetic MIDI and cleanup regressions; invalidate old scan checkpoints. Windows CI and in-game verification pending. No merge/tag/release.
 
 # v0.19.7.dev9 — Reviewed chart open-note replacement
 

@@ -381,7 +381,7 @@ class Window(QMainWindow):
             if self.goal=='orange':self.audio.show_listen()
             elif self.goal=='refine':self.tabs.setCurrentWidget(self.converter)
         def read(cancel):
-            song=load(path,mode,learning_only=True)
+            song=load(path,mode,learning_only=True,retain_open_notes=True)
             # Separate instrument tracks are mixed once (cached) for preview and export.
             from .stems import find_song_audio,cached_mix
             plan=find_song_audio(path,song.metadata);recording=None;mix=None

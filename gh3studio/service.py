@@ -11,11 +11,11 @@ from .model import ChartError, Note
 from . import __version__
 from .text_encoding import read_song_text
 
-def load(path, phrase_mode='modern', *, learning_only=False, cleanup=False, strip_guitar_sysex=False):
+def load(path, phrase_mode='modern', *, learning_only=False, cleanup=False, strip_guitar_sysex=False, retain_open_notes=False):
     path=Path(path)
     if path.stat().st_size>32*1024*1024: raise ChartError('Input exceeds the 32 MiB safety limit')
     if path.suffix.lower()=='.chart': song=read_chart(path,cleanup=cleanup)
-    elif path.suffix.lower() in ('.mid','.midi'): song=read_midi(path,phrase_mode,strip_guitar_sysex=strip_guitar_sysex)
+    elif path.suffix.lower() in ('.mid','.midi'): song=read_midi(path,phrase_mode,strip_guitar_sysex=strip_guitar_sysex,retain_open_notes=cleanup or retain_open_notes)
     else: raise ChartError('Choose a .chart or .mid file')
     ini=path.parent/'song.ini'
     if ini.exists():

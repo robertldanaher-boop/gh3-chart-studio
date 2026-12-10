@@ -1,3 +1,10 @@
+# v0.19.7.dev10 — Enhanced MIDI opens and single-chart cleanup
+
+- Dev9 Windows run 48412105179 succeeded; source ZIP artifact 16338162662 and installer artifact 16339240721 exist. Download contents not independently inspected. Keep draft PR #2 unmerged.
+- Explicit [ENHANCED_OPENS] MIDI guitar-track text allows pitches one below each difficulty's green fret (59/71/83/95) to be retained as timed N 7 markers in cleanup-aware imports; strict ordinary MIDI imports and unmarked MIDI remain blocked. No SysEx open decoding is claimed. Reference: https://github.com/raynebc/editor-on-fire/issues/320.
+- The advanced single-chart cleanup dialog shares the existing replacement algorithm and option labels; source file and original in-memory song stay untouched. Collection defaults remain legacy removal. Single-song automatic Prepare integration beyond reviewed cleanup remains to be verified.
+- New synthetic MIDI and cleanup regressions; invalidate old scan checkpoints. Windows CI and in-game verification pending. No merge/tag/release.
+
 # v0.19.7.dev9 — Reviewed chart open-note replacement
 
 - Baseline dev8 Windows CI run 48350419301 succeeded; draft PR #2 remains unmerged.
