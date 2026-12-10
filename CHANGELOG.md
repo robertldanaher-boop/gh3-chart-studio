@@ -1,3 +1,11 @@
+# v0.19.7.dev12 — Pattern-preserving replacement
+
+- Dev11 Windows CI run 48569812139 passed; Python ZIP artifact 16417382534 exists.
+- New preferred UI policy: Pattern-preserving replacement. Repeated open events map consistently to Blue (Easy Yellow); actual excluded frets clamp to the nearest available lane (Orange -> Blue on Medium, Blue/Orange -> Yellow on Easy). Duplicate same-fret chord collisions merge with longer hold; normal reviewed sustain repair still applies. Legacy removal, smart, HOPO and green remain selectable, and API defaults unchanged for older callers. Original files untouched.
+- Collection and single-song preparation share nearest-fret helper; Clean Only applies the same policy to existing Medium Orange notes. Changing policy queues affected rows, including excluded-fret charts. Checkpoints invalidated. Legacy-specific GUI tests now explicitly select legacy policy, retaining assertions.
+- Gameplay QA standard: cumulative bulk import, descriptive unique song titles and matching INI/chart metadata, spoken cues, instructions with expected input and pass/fail, Hard reference for replacement/removal, one results sheet. Existing QA archives are not in repo; dev12 cumulative pack and actual game validation remain pending.
+- Windows CI pending; no merge/tag/release without explicit approval.
+
 # v0.19.7.dev11 — Single-song Prepare open-note integration
 
 - Dev10 Windows CI run 48557416946 passed; Python artifact 16409549965 and installer 16410433890 available. Download contents not independently checked.

@@ -217,6 +217,7 @@ def test_single_prepare_open_only_and_policy_invalidates_output(tmp_path,app):
     before=chart.read_bytes()
     w=Window();w.show();w.start_guided('orange',chart);wait(w)
     assert w.song is not None
+    w.adapt.open_note_mode.setCurrentIndex(w.adapt.open_note_mode.findData('remove'))
     assert not w.adapt.create_button.isEnabled()
     w.adapt.open_note_mode.setCurrentIndex(w.adapt.open_note_mode.findData('hopo'))
     assert w.adapt.source.currentText()=='Expert' and w.adapt.create_button.isEnabled()

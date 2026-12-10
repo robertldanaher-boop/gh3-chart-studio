@@ -1,7 +1,15 @@
-Active agent: none (single-song candidate submitted for CI); last verified Windows CI: dev10 (48557416946); user-validated baseline: dev5.
-Updated December 10, 2026 · v0.19.7.dev11 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (pattern candidate submitted for CI); last verified Windows CI: dev11 (48569812139); user-validated baseline: dev5.
+Updated December 10, 2026 · v0.19.7.dev12 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
+
+# v0.19.7.dev12 — Pattern-preserving replacement
+
+- Dev11 Windows CI run 48569812139 passed; Python ZIP artifact 16417382534 exists.
+- New preferred UI policy: Pattern-preserving replacement. Repeated open events map consistently to Blue (Easy Yellow); actual excluded frets clamp to the nearest available lane (Orange -> Blue on Medium, Blue/Orange -> Yellow on Easy). Duplicate same-fret chord collisions merge with longer hold; normal reviewed sustain repair still applies. Legacy removal, smart, HOPO and green remain selectable, and API defaults unchanged for older callers. Original files untouched.
+- Collection and single-song preparation share nearest-fret helper; Clean Only applies the same policy to existing Medium Orange notes. Changing policy queues affected rows, including excluded-fret charts. Checkpoints invalidated. Legacy-specific GUI tests now explicitly select legacy policy, retaining assertions.
+- Gameplay QA standard: cumulative bulk import, descriptive unique song titles and matching INI/chart metadata, spoken cues, instructions with expected input and pass/fail, Hard reference for replacement/removal, one results sheet. Existing QA archives are not in repo; dev12 cumulative pack and actual game validation remain pending.
+- Windows CI pending; no merge/tag/release without explicit approval.
 
 # v0.19.7.dev11 — Single-song Prepare open-note integration
 

@@ -412,6 +412,7 @@ def test_guided_orange_hard_path_and_next_step(tmp_path,app):
     w=Window();assert w.start_guided('orange',chart);wait(w)
     assert w.tabs.currentWidget() is w.adapt
     assert 'Choose Expert or Hard' in w.adapt.next_step.text()
+    w.adapt.open_note_mode.setCurrentIndex(w.adapt.open_note_mode.findData('remove'))
     w.adapt.source.setCurrentText('Hard');w.adapt.create_button.click();wait(w)
     assert w.converted.tracks['Medium']==[Note(0,2),Note(384,3)]
     assert 'Compare tracks' in w.adapt.next_step.text()

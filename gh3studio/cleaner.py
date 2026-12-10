@@ -208,6 +208,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             if missing:row['warnings'].append('Optional metadata missing: '+', '.join(missing))
             from .editing import open_note_marker
             row['open_note_count']=sum(open_note_marker(m) for ms in song.modifiers.values() for _,m in ms)
+            row['excluded_fret_count']=sum(n.lane>=3 for d,ns in song.tracks.items() for n in ns)
             if not any(song.tracks.values()) and not row['open_note_count']:raise ChartError('No supported playable guitar notes')
             for p in (path,path.parent/'song.ini'):
                 if p.exists():row['hashes'][str(p)]=hashed(p)
@@ -298,7 +299,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                 raise ChartError('No '+medium_source+' source track available')
             from .difficulty_set import complete_conversion
             with scan_stage('convert-difficulties',path):
-                converted,conversion=complete_conversion(song,source,strict=False,randomize_orange_sustains=preserve_sustains,sustain_seed=0)
+                converted,conversion=complete_conversion(song,source,strict=False,randomize_orange_sustains=preserve_sustains,sustain_seed=0,pattern_preserving=open_note_mode=='pattern')
             # Already fully cleaned; keep the forced-note flips complete_conversion wrote.
             with scan_stage('clean-medium',path):
                 clean,review=prepare_medium(converted,strip_markers=False,trim_sustains=True)
@@ -313,7 +314,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             # Medium must never export Orange; preserve its sustains using seeded four-fret placement.
             if any(n.lane==4 for n in song.tracks.get('Medium',[])):
                 with scan_stage('remove-orange',path):
-                    song,transfer=remove_orange_to_medium(song,'Medium',strict=False,randomize_orange_sustains=True,sustain_seed=0)
+                    song,transfer=remove_orange_to_medium(song,'Medium',strict=False,randomize_orange_sustains=open_note_mode!='pattern',sustain_seed=0,pattern_preserving=open_note_mode=='pattern')
                 row['changes'].append({'action':'remove Medium Orange; transfer sustained Orange to four frets','removed':transfer['removed_orange_gems'],'transfers':transfer['sustain_transfers']})
             with scan_stage('clean-all-difficulties',path):
                 clean,review=prepare_cleanup(song,strip_markers=True,trim_sustains=True)

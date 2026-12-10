@@ -50,7 +50,7 @@ class CleanerPanel(QWidget):
             else 'Cleans GH3 Wii compatibility without generating new Medium or Easy note patterns. Original files remain untouched.')
         outer.addWidget(self.workflow_heading)
         self.bulk_source=QComboBox();self.bulk_source.addItems(['Expert then Hard','Expert','Hard'])
-        self.bulk_sustains=QCheckBox('Preserve Orange sustains on four frets');self.bulk_sustains.setChecked(True)
+        self.bulk_sustains=QCheckBox('Preserve Orange sustains (legacy modes)');self.bulk_sustains.setChecked(True)
         if four_fret:
             # Hidden stacked pages also contribute their minimum width to the window.
             # Keep this explanation wrappable with Windows fonts and larger text.
@@ -83,7 +83,7 @@ class CleanerPanel(QWidget):
             self.open_note_mode.addItem(label,value)
         self.open_note_mode.setToolTip('Replace unsupported chart open gems at their original ticks. Existing fretted onsets take priority; sustain repairs are reviewed. HOPO preference is modeled, not guaranteed in-game. MIDI requires the explicit [ENHANCED_OPENS] tag; unrecognized encodings are not guessed.')
         self.open_note_mode.currentIndexChanged.connect(self.settings_changed)
-        content.addWidget(QLabel('Open-note handling'));content.addWidget(self.open_note_mode)
+        content.addWidget(QLabel('Note replacement policy'));content.addWidget(self.open_note_mode)
         self.keep_audio=QCheckBox('Keep original song audio when possible (faster, no quality loss)')
         self.keep_audio.setChecked(True)
         self.keep_audio.setToolTip('An Ogg Vorbis recording that needs no timing change is copied byte-for-byte. '
@@ -237,7 +237,7 @@ class CleanerPanel(QWidget):
         compat=changed & {'strip_guitar_sysex','neutralize_odd_meters','reduce_dense'}
         targets=[(i,self._shared_corrections.get(i,r)) for i,r in enumerate(self.rows)
                  if Path(self._shared_corrections.get(i,r)['path']).suffix.lower() in ('.chart','.mid','.midi')
-                 and (i in self._shared_corrections or all_songs or ('open_note_mode' in changed and r.get('open_note_count',0)) or any(compatibility_affected(r,k) for k in compat))]
+                 and (i in self._shared_corrections or all_songs or ('open_note_mode' in changed and (r.get('open_note_count',0) or r.get('excluded_fret_count',0))) or any(compatibility_affected(r,k) for k in compat))]
         self.approve.setChecked(False)
         self.owner.goal='orange' if self.four_fret else 'clean'
         self.owner.log_line(f'APPLY_SETTINGS changed={sorted(changed)} affected={len(targets)} total={len(self.rows)}')

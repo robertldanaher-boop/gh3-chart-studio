@@ -10,7 +10,8 @@ from .audio_chart import TempoClock
 
 
 
-OPEN_NOTE_CHOICES = (('Remove open notes (legacy)','remove'),
+OPEN_NOTE_CHOICES = (('Pattern-preserving replacement','pattern'),
+                     ('Remove open notes (legacy)','remove'),
                      ('Smart fret replacement','smart'),
                      ('HOPO-preferred replacement','hopo'),
                      ('Green fret replacement','green'))
@@ -27,8 +28,8 @@ def replace_open_notes(song, mode='remove'):
     """Return an independent working copy and per-event review changes.
 
     Existing fretted onsets win over simultaneous opens. Replacement lanes are
-    limited to G/R/Y even on Expert, so downstream difficulty reduction keeps
-    their onsets. Normal cleanup remains responsible for sustain shortening.
+    limited to G/R/Y in legacy replacement modes. Pattern mode uses Blue
+    (Yellow on Easy), with downstream nearest-fret reduction. Normal cleanup remains responsible for sustain shortening.
     """
     if mode not in OPEN_NOTE_MODES:
         raise ChartError('Unknown open-note conversion mode: '+str(mode))
@@ -67,7 +68,9 @@ def replace_open_notes(song, mode='remove'):
                         existing_lanes=[n.lane for n in existing]))
                 else:
                     lane = 0
-                    if mode == 'smart' and previous and len(previous)==1 and previous[0].lane < 3:
+                    if mode == 'pattern':
+                        lane = 2 if difficulty=='Easy' else 3
+                    elif mode == 'smart' and previous and len(previous)==1 and previous[0].lane < 3:
                         lane = previous[0].lane
                     elif mode == 'hopo' and previous:
                         used = {n.lane for n in previous}
@@ -148,7 +151,31 @@ def timeline(song,difficulty,threshold_beats=1/3):
 
 
 
-def remove_orange_to_medium(song,source,*,strict=True,orange_sustains_to_blue=False,randomize_orange_sustains=False,sustain_seed=0):
+
+def nearest_fret_track(notes, lanes):
+    """Clamp excluded frets to the nearest allowed fret; preserve rhythm.
+
+    If a chord already uses the target fret, collapse the duplicate rather
+    than inventing an unrelated chord tone. Keep the longer hold, with any
+    subsequent incompatibility handled by the normal reviewed sustain repair.
+    """
+    output={}
+    transfers=[]
+    for note in sorted(notes):
+        lane=min(note.lane,lanes-1)
+        key=(note.tick,lane)
+        existing=output.get(key)
+        length=max(note.length,existing.length if existing else 0)
+        output[key]=Note(note.tick,lane,length)
+        if lane!=note.lane:
+            transfers.append(dict(action='replace excluded fret',tick=note.tick,
+                source_lane=note.lane,lane=lane,length=note.length,
+                orange_length=note.length,previous_length=existing.length if existing else None,
+                result_length=length,merged=existing is not None,conflict=False))
+    return sorted(output.values()),transfers
+
+
+def remove_orange_to_medium(song,source,*,strict=True,orange_sustains_to_blue=False,randomize_orange_sustains=False,sustain_seed=0,pattern_preserving=False):
     """Copy a source to Medium; optionally preserve Orange sustains on four frets."""
     if source not in ('Expert','Hard','Medium','Easy'):raise ChartError('Choose an available source difficulty')
     ensure_valid(song,learning_only=not strict)
@@ -181,6 +208,9 @@ def remove_orange_to_medium(song,source,*,strict=True,orange_sustains_to_blue=Fa
                               previous_length=existing.length if existing else None,
                               result_length=length,conflict=conflict))
     if mapped:remaining=index.notes()
+    if pattern_preserving:
+        remaining,transfers=nearest_fret_track(original,4)
+        mapped=[n for n in original if n.lane==4 and n.length>0]
     if not remaining:raise ChartError('Removing Orange would leave Medium empty; no output created')
     previous_end=0
     for tick,items in groupby(sorted(remaining),key=lambda n:n.tick):
@@ -207,8 +237,10 @@ def remove_orange_to_medium(song,source,*,strict=True,orange_sustains_to_blue=Fa
                   timing='All remaining G/R/Y/B lanes, onset ticks and sustain lengths are unchanged',
                   preserved_difficulties=[d for d in song.tracks if d!='Medium'],
                   status='Structural checks passed; TheGHOST/Dolphin acceptance required')
-    if not mapped:assert result.tracks['Medium']==[n for n in original if n.lane!=4]
+    if not mapped and not pattern_preserving:assert result.tracks['Medium']==[n for n in original if n.lane!=4]
     report['retained_notes_exact']=not any(t['previous_length'] is not None and t['previous_length']!=t['result_length'] for t in transfers)
+    report['pattern_preserving']=pattern_preserving
+    report['replaced_orange_gems']=len(removed) if pattern_preserving else len(mapped)
     report['orange_sustains_to_blue']=orange_sustains_to_blue
     report['transferred_orange_sustains']=len(mapped)
     report['sustain_transfers']=transfers
@@ -224,4 +256,8 @@ def remove_orange_to_medium(song,source,*,strict=True,orange_sustains_to_blue=Fa
                            'Existing Medium is replaced in the output copy; Expert and Hard are unchanged.',
                            'Natural HOPO behavior may change when Orange notes are removed. No forced/tap actions are added.',
                            'TheGHOST may alter sustain timing; prefer .chart for short sustains. Runtime acceptance is pending.']
+    if pattern_preserving:
+        report['timing']='Orange mapped to Blue at original ticks; duplicate chord gems merged and sustain repairs reviewed.'
+        report['warnings']=[w for w in report['warnings'] if not any(x in w for x in ('Orange-only onsets disappear','Unsustained Orange onsets disappear','Orange sustain placement is recorded','Natural HOPO behavior may change'))]
+        report['warnings'].append('Pattern-preserving Orange replacement retains repeated frets and onsets. Same-fret chord collisions are merged. HOPO behavior may change; review in-game.')
     return result,report
