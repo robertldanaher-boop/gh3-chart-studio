@@ -1,5 +1,7 @@
 # GH3 Chart Studio 0.19.7.dev12 (review branch) — Wii chart workshop
 
+**Manual gameplay QA environment:** [VMware / Windows 7 / TheGHOST / Windows 11 / Dolphin and original Wii guitar setup](docs/QA_TEST_ENVIRONMENT.md).
+
 **Collection workflow candidate:** Change settings freely, then click Apply settings & update review. Workspace switches load identities without starting processing. Windows CI pending.
 
 **Streamlined workspace:** Home → Prepare my songs. Choose chart or folder from one toolbar, review, then export. Clean only is the secondary option when you want to retain existing difficulty choices. [Windows steps](docs/M13_RELEASE.md).

@@ -3,6 +3,10 @@ Updated December 11, 2026 · v0.19.7.dev12 · review branch `fix/reviewed-sysex-
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
 
+## Master manual QA environment (user-confirmed December 11, 2026)
+
+Windows 11 host → VMware Workstation Windows 7 guest installed from verified ISO → TheGHOST bulk import and game ISO build. VMware Tools driver media mounted as a virtual CD/DVD ISO provides USB storage support. The established virtual network drive transfers finished game ISOs to Windows 11, where Dolphin runs them. Use Mayflash DolphinBar Mode 4 and the original Nintendo Wii Remote attached to the guitar; pair with SYNC on the DolphinBar and the Wii Remote in the guitar. Dolphin uses Real Wii Remote. See [the full reference setup](docs/QA_TEST_ENVIRONMENT.md). This is the manual acceptance environment, not a CI dependency. Exact software versions, share path and checksums have not been supplied.
+
 # v0.19.7.dev12 — Pattern-preserving replacement
 
 ## December 11, 2026 — Dev12 user acceptance and QA 08
