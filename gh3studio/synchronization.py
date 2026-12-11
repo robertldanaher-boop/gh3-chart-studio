@@ -76,8 +76,9 @@ def normalize(song, shift_ms, sample_rate):
 
 def inspect_anchors(song):
     """Compare editor anchor timestamps to the existing BPM map; do not retime it."""
+    seconds=song.seconds_clock()
     return [{'action':'remove editor tempo anchor; keep BPM map','tick':tick,
-             'anchor_microseconds':stamp,'bpm_map_seconds':song.seconds(tick),
-             'difference_ms':(stamp/1000000-song.seconds(tick))*1000,
-             'needs_review':abs(stamp/1000000-song.seconds(tick))>.001}
+             'anchor_microseconds':stamp,'bpm_map_seconds':seconds(tick),
+             'difference_ms':(stamp/1000000-seconds(tick))*1000,
+             'needs_review':abs(stamp/1000000-seconds(tick))>.001}
             for tick,stamp in song.anchors]

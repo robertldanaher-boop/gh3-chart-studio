@@ -48,15 +48,17 @@ def plan_audio_tags(original_tags,metadata):
     return desired,changes
 
 
-def fill_from_audio(metadata,audio_path):
+def fill_from_audio(metadata,audio_path,tags=None):
+    """Merge recording tags without reopening audio when tags were inspected."""
     result=dict(metadata)
-    if audio_path and Path(audio_path).is_file():
+    if tags is None and audio_path and Path(audio_path).is_file():
         try:
             with sf.SoundFile(audio_path) as source:tags=source.copy_metadata()
-            for field,tag in AUDIO_FIELDS.items():
-                if not result.get(field,'').strip() or result.get(field,'').strip().lower() in ('unknown','unknown artist'):
-                    if tags.get(tag):result[field]=tags[tag]
-        except (OSError,RuntimeError):pass  # Audio validation reports errors during export.
+        except (OSError,RuntimeError):tags={}
+    tags=tags or {}
+    for field,tag in AUDIO_FIELDS.items():
+        if not result.get(field,'').strip() or result.get(field,'').strip().lower() in ('unknown','unknown artist'):
+            if tags.get(tag):result[field]=tags[tag]
     return result
 
 
@@ -96,13 +98,17 @@ def export_folder_name(metadata,now=None):
     return part(metadata.get('Artist',''),'Unknown Artist')+' - '+part(metadata.get('Name',''),'Untitled Song')
 
 
-def export_folder_path(parent,metadata,source_path=None):
-    """Choose a nonexisting name, treating case-only collisions like Windows."""
+def export_folder_path(parent,metadata,source_path=None,reserved=None):
+    """Choose a nonexisting name, treating case-only collisions like Windows.
+
+    reserved: casefolded names already given to other songs in the same batch
+    (folders not created yet when songs export in parallel); treated as taken.
+    """
     parent=Path(parent);stem=export_folder_name(metadata)
     occupied={p.name.casefold():p for p in parent.iterdir()} if parent.exists() else {}
     name=stem;number=2
-    while name.casefold() in occupied:
-        if source_path:
+    while name.casefold() in occupied or name.casefold() in (reserved or ()):
+        if source_path and name.casefold() in occupied and name.casefold() not in (reserved or ()):
             import json
             existing=occupied[name.casefold()]
             try:
@@ -112,3 +118,32 @@ def export_folder_path(parent,metadata,source_path=None):
             except (OSError,ValueError):pass
         name=f'{stem} ({number})';number+=1
     return parent/name
+
+
+def reconcile_folder_identity(metadata,folder_name):
+    """Fix title/artist reversal only when the parent folder proves both values.
+
+    Never guess from a song title that itself contains a dash. Manual edits
+    bypass this function. Replacement characters cannot be recovered reliably.
+    """
+    import unicodedata
+    result=dict(metadata);changes=[];warnings=[]
+    name=str(result.get('Name','') or '')
+    artist=str(result.get('Artist','') or '')
+    folder=str(folder_name)
+    if ' - ' in folder and name and artist:
+        left,right=folder.split(' - ',1)
+        left=strip_track_number(left).strip()
+        right=strip_track_number(right).strip()
+        def norm(text):
+            return unicodedata.normalize('NFKC',text).casefold().strip()
+        if (norm(name)==norm(left) and norm(artist)==norm(right)
+                and norm(left)!=norm(right)):
+            result['Name'],result['Artist']=right,left
+            changes.append({'action':'correct reversed title and artist from exact song folder',
+                            'song_info':True,'field':'Title / Artist',
+                            'from':name+' / '+artist,'to':right+' / '+left,
+                            'reason':'Both source fields exactly match the opposite sides of Artist - Title folder name'})
+    if any('\ufffd' in str(v) for v in result.values()):
+        warnings.append('Unreadable replacement characters (�) detected in song metadata; original characters cannot be recovered safely. Verify title and artist manually.')
+    return result,changes,warnings

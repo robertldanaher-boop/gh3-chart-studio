@@ -18,6 +18,21 @@ def fixture(folder,metadata=None,tracks=None):
     return folder/'notes.chart'
 
 
+def test_desktop_scan_ignores_existing_export_and_safe_destination(tmp_path):
+    from gh3studio.cleaner import safe_export_destination
+    root=tmp_path/'Desktop'
+    source=fixture(root/'Collection'/'Track')
+    created=root/'GH3 Cleaned Output'/'Desktop'
+    fixture(created/'Previously Exported')
+    rows=scan_charts(root)
+    assert len(rows)==1 and rows[0]['path']==str(source)
+    assert safe_export_destination(root,created)
+    assert not safe_export_destination(root,root/'Collection'/'Track'/'out')
+    assert not safe_export_destination(root,root)
+    assert not safe_export_destination(root,root/'GH3 Cleaned Output')
+    assert not safe_export_destination(root/'Collection',root/'Collection'/'out')
+
+
 def test_recursive_export_all_difficulties_without_inventing_medium(tmp_path):
     source=tmp_path/'sources';path=fixture(source/'one');fixture(source/'sub'/'two')
     before={str(p):fingerprint(p) for p in source.rglob('*') if p.is_file()}
@@ -39,6 +54,69 @@ def test_recursive_export_all_difficulties_without_inventing_medium(tmp_path):
         assert sf.info(folder/'song.ogg').subtype=='VORBIS'
         assert 'name = Song †' in (folder/'song.ini').read_text(encoding='utf-8')
     assert before=={str(p):fingerprint(p) for p in source.rglob('*') if p.is_file()}
+
+
+def test_review_cache_reuses_audio_hash_but_export_rehashes(tmp_path, monkeypatch):
+    path=fixture(tmp_path/'song')
+    import gh3studio.cleaner as cleaner
+    original=Path.open
+    reads=[]
+    def counted(self,*args,**kwargs):
+        if self==path.parent/'song.wav' and args and args[0]=='rb':
+            reads.append(str(self))
+        return original(self,*args,**kwargs)
+    monkeypatch.setattr(Path,'open',counted)
+    cache={}
+    old=cleaner.inspect_chart(path,fingerprint_cache=cache)
+    assert not old['errors'] and len(reads)==1
+    again=cleaner.inspect_chart(path,fingerprint_cache=cache)
+    assert not again['errors'] and len(reads)==1
+    audio=path.parent/'song.wav'
+    with original(audio,'ab') as stream:stream.write(b'changed')
+    current=cleaner.inspect_chart(path,fingerprint_cache=cache)
+    assert len(reads)==2
+    assert current['hashes'][str(audio)] != old['hashes'][str(audio)]
+    result=cleaner.export_cleaned([old],tmp_path/'out',path.parent)
+    assert result[0]['status']=='failed' and 'changed' in result[0]['error']
+
+
+def test_collection_scan_finds_deeply_nested_songs_and_reports_depth(tmp_path):
+    root=tmp_path/'songs'
+    first=fixture(root/'Pack One'/'Disc A'/'Set 1'/'Artist'/'Song One')
+    second=fixture(root/'Pack Two'/'Extras'/'Collections'/'Subpack'/'Band'/'Album'/'Song Two')
+    (root/'Pack Two'/'readme.txt').write_text('irrelevant',encoding='utf-8')
+    metrics={}
+    rows=scan_charts(root,scan_metrics=metrics)
+    assert len(rows)==2 and not any(row['errors'] for row in rows)
+    assert {row['path'] for row in rows}=={str(first),str(second)}
+    assert metrics['max_depth']>=7
+    assert metrics['directories_visited']>=9
+    assert metrics['chart_candidates']==2
+
+
+def test_scan_reports_discovery_and_inspection_times(tmp_path):
+    fixture(tmp_path/'songs'/'song')
+    # Unrelated files are traversed without being treated as chart candidates.
+    (tmp_path/'songs'/'song'/'cover.png').write_bytes(b'not a chart')
+    metrics={}
+    rows=scan_charts(tmp_path/'songs',scan_metrics=metrics)
+    assert len(rows)==1 and not rows[0]['errors']
+    assert metrics['songs']==1 and metrics['folders']==1
+    assert metrics['discovery_seconds']>=0 and metrics['inspection_seconds']>=0
+
+
+def test_scan_reads_audio_header_and_tags_once(tmp_path,monkeypatch):
+    chart=fixture(tmp_path/'songs'/'song')
+    original=sf.SoundFile
+    calls=[]
+    def open_track(path,*args,**kwargs):
+        if str(path)==str(chart.parent/'song.wav'):
+            calls.append(str(path))
+        return original(path,*args,**kwargs)
+    monkeypatch.setattr(sf,'SoundFile',open_track)
+    row=inspect_chart(chart)
+    assert not row['errors']
+    assert len(calls)==1
 
 
 def test_missing_metadata_and_audio_block_until_corrected(tmp_path):
@@ -94,14 +172,28 @@ def test_offset_auto_resolved_but_nonstandard_meter_blocks(tmp_path):
 
 
 def test_ogg_tags_reconciled_in_clean_export(tmp_path):
+    # 0.18.27: tag rewriting (which requires a re-encode) is now opt-in via
+    # keep_original_audio=False; the default keeps the original Ogg byte-for-byte.
+    path=fixture(tmp_path/'source');(path.parent/'song.wav').unlink()
+    with sf.SoundFile(path.parent/'song.ogg','w',samplerate=44100,channels=1,format='OGG',subtype='VORBIS') as stream:
+        stream.title='Wrong';stream.artist='Wrong';stream.write(np.zeros(4410))
+    row=inspect_chart(path,keep_original_audio=False);assert not row['errors']
+    results=export_cleaned([row],tmp_path/'out',path.parent,keep_original_audio=False)
+    with sf.SoundFile(Path(results[0]['folder'])/'song.ogg') as stream:
+        assert stream.copy_metadata()['title']=='Song †'
+        assert stream.copy_metadata()['artist']=='Artist'
+
+
+def test_original_ogg_kept_byte_for_byte_by_default(tmp_path):
     path=fixture(tmp_path/'source');(path.parent/'song.wav').unlink()
     with sf.SoundFile(path.parent/'song.ogg','w',samplerate=44100,channels=1,format='OGG',subtype='VORBIS') as stream:
         stream.title='Wrong';stream.artist='Wrong';stream.write(np.zeros(4410))
     row=inspect_chart(path);assert not row['errors']
+    assert not any(c.get('song_info') and c['action']=='set audio tag from song details' for c in row['changes'])
     results=export_cleaned([row],tmp_path/'out',path.parent)
-    with sf.SoundFile(Path(results[0]['folder'])/'song.ogg') as stream:
-        assert stream.copy_metadata()['title']=='Song †'
-        assert stream.copy_metadata()['artist']=='Artist'
+    out=Path(results[0]['folder'])/'song.ogg'
+    assert out.read_bytes()==(path.parent/'song.ogg').read_bytes()
+    assert results[0]['timing']['audio_operation']=='copied_without_reencoding'
 
 
 @pytest.mark.parametrize('broken',[False,True])

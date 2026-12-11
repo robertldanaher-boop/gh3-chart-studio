@@ -60,13 +60,14 @@ def make_draft(analysis,shift_ms=0,template=None,store=None,seed=0,cancelled=lam
     song.events=[(t,e) for t,e in song.events if e!='end']
     song.events.append((end_tick,'end'));song.events.sort()
     validation=ensure_valid(song,True)
+    seconds=song.seconds_clock()
     report=dict(validation,source_events=len(analysis.onsets),source_gems=len(analysis.onsets),medium_events=len(notes),medium_gems=len(notes),
                 removed_events=0,removed_gems=0,status='Audio onset draft — listening and gameplay review required',
                 settings={'audio_analysis':analysis.settings,'shift_ms':shift_ms,'use_authored_tempo_map':template is not None,'use_learned_patterns':store is not None,'seed':seed},
                 audio={'path':analysis.source_path,'sha256':analysis.source_hash,'duration':analysis.duration,'algorithm':analysis.algorithm,
                        'estimated_bpm':analysis.bpm,'beat_fit':analysis.beat_fit},
                 pattern_transfer=matches,
-                max_tick_rounding_error_ms=max(abs(song.seconds(n.tick)-(o['time']+shift_ms/1000))*1000 for n,o in zip(notes,analysis.onsets)))
+                max_tick_rounding_error_ms=max(abs(seconds(n.tick)-(o['time']+shift_ms/1000))*1000 for n,o in zip(notes,analysis.onsets)))
     report['warnings']+=analysis.warnings+[
         'This is an onset-derived draft, not verified guitar transcription. No sustain or Star Power inference is performed.',
         'Positive shift moves chart notes later relative to audio; the original audio is never moved or re-encoded.',
@@ -79,7 +80,8 @@ def alignment_report(song,difficulty,analysis,shift_ms=0):
     if not np.isfinite(shift_ms) or abs(shift_ms)>10000:raise ChartError('Chart shift must be within ±10,000 ms')
     ticks=sorted({n.tick for n in song.tracks.get(difficulty,[])})
     if not ticks or not analysis.onsets:raise ChartError('Alignment requires both chart notes and detected audio attacks')
-    note_times=np.array([song.seconds(t)+shift_ms/1000 for t in ticks]);attacks=np.array([o['time'] for o in analysis.onsets])
+    seconds=song.seconds_clock()
+    note_times=np.array([seconds(t)+shift_ms/1000 for t in ticks]);attacks=np.array([o['time'] for o in analysis.onsets])
     indexes=np.searchsorted(attacks,note_times)
     right=np.minimum(indexes,len(attacks)-1);left=np.maximum(0,indexes-1)
     nearest=np.where(np.abs(attacks[left]-note_times)<=np.abs(attacks[right]-note_times),left,right)

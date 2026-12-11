@@ -3,11 +3,11 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from PySide6.QtCore import Qt, QThread, Signal, Slot, QTimer
-from PySide6.QtGui import QColor, QPen, QBrush
+from PySide6.QtCore import Qt, QThread, Signal, Slot, QTimer, QUrl
+from PySide6.QtGui import QColor, QPen, QBrush, QDesktopServices
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QComboBox, QSpinBox, QSlider, QTextEdit, QFileDialog,
-    QGraphicsView, QGraphicsScene, QSplitter, QGroupBox, QFormLayout, QProgressBar, QTabWidget, QScrollArea, QMenu)
+    QGraphicsView, QGraphicsScene, QSplitter, QGroupBox, QFormLayout, QProgressBar, QTabWidget, QScrollArea, QMenu, QMessageBox)
 from .converter import Settings, convert
 from .service import load, export_bundle
 from .library_gui import LibraryPanel
@@ -57,7 +57,7 @@ class Window(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setAttribute(Qt.WA_DeleteOnClose,True)
-        self.song=None; self.converted=None; self.report=None; self.path=None; self.worker=None
+        self.song=None; self.converted=None; self.report=None; self.path=None; self.worker=None; self.close_after_cancel=False
         self.variants={};self.goal=None;self.last_export_path=None
         apply_style(self)
         self.setWindowTitle(f'GH3 Chart Studio {__version__} — Wii chart workshop')
@@ -118,7 +118,6 @@ class Window(QMainWindow):
         row.addWidget(self.view_choice); layout.addLayout(row)
         split=QSplitter(Qt.Vertical); self.preview=Preview(); split.addWidget(self.preview)
         self.log=QTextEdit(); self.log.setReadOnly(True); split.addWidget(self.log); layout.addWidget(split,1)
-        save_log=QPushButton('Save diagnostic log…'); save_log.clicked.connect(self.save_diagnostics); layout.addWidget(save_log)
         self.log_line('Ready. Structural checks do not certify TheGHOST or in-game compatibility.')
         self.library=LibraryPanel(self); self.tabs.addTab(self.library,'Pattern Library')
         self.playback=PlaybackPanel(self)
@@ -137,8 +136,20 @@ class Window(QMainWindow):
         self.reserve_menu.addAction('Return to essentials',self.hide_reserved)
         self.tabs.currentChanged.connect(self.workspace_changed)
         self.operation_label=QLabel('Ready • Original files stay untouched');self.operation_label.setObjectName('muted');self.operation_label.setWordWrap(True)
-        shell_layout.addWidget(self.operation_label);shell_layout.addWidget(self.progress)
+        shell_layout.addWidget(self.operation_label)
+        # Always-visible Cancel beside the progress bar for any job that can stop early
+        # (scans, re-checks, exports). Panel Cancel buttons remain as well.
+        footer=QHBoxLayout();footer.addWidget(self.progress,1)
+        self.footer_cancel=QPushButton('Cancel');self.footer_cancel.setToolTip('Stop the current operation. Finished songs are kept; nothing already exported is removed.')
+        self.footer_cancel.clicked.connect(self.cancel);self.footer_cancel.hide();footer.addWidget(self.footer_cancel)
+        self.view_scan_log=QPushButton('Live Console')
+        self.view_scan_log.setToolTip('See live scan activity, warnings and errors. Export the complete log using Save As. Available while scanning or stalled.')
+        self.view_scan_log.clicked.connect(self.open_scan_log)
+        footer.addWidget(self.view_scan_log)
+        shell_layout.addLayout(footer)
         self.operation_started=None;self.operation_name='';self.operation_count=None
+        self.last_progress_at=None;self.scan_stall_notified=False;self.scan_log_available=False
+        self.scan_console=None
         self.clock=QTimer(self);self.clock.setInterval(1000);self.clock.timeout.connect(self.refresh_operation_clock);self.clock.start()
         for button in (self.convert_button,self.export_button,self.audio.draft_button,self.audio.export_button,self.playback.orange_button):primary(button)
         self.update_buttons()
@@ -161,12 +172,40 @@ class Window(QMainWindow):
         for panel in self.reserved:self.tabs.setTabVisible(self.tabs.indexOf(panel),False)
     def workspace_changed(self,*args):
         if self.tabs.currentWidget() is self.adapt:self.adapt.attach_preview()
+        # Deferred: a scan started right after switching (folder drop, Home flow)
+        # makes the window busy first, so this only applies to plain tab switches.
+        QTimer.singleShot(0,self,self.adopt_session_collection)
+    def adopt_session_collection(self):
+        """Switching to Prepare songs / Clean only after the other one scanned a
+        collection: check the same songs here without searching folders again."""
+        if self.busy():return False
+        current=self.tabs.currentWidget()
+        if current is self.cleaner:
+            adopted=self.cleaner.adopt_session_collection()
+            self.cleaner.update_settings_gate()
+            return adopted
+        if current is self.adapt and (self.adapt.mode.currentIndex()==1 or self.song is None):
+            if self.adapt.bulk.rows or not self.cleaner.rows:
+                self.adapt.bulk.update_settings_gate();return False
+            self.adapt.open_bulk();return self.adapt.bulk.adopt_session_collection()
+        return False
     def refresh_operation_clock(self):
         if not self.busy() or self.operation_started is None:return
         import time
-        seconds=int(time.monotonic()-self.operation_started);count=''
+        now=time.monotonic()
+        seconds=int(now-self.operation_started);count=''
         if self.operation_count:
             done,total=self.operation_count;count=f' · {done}/{total} completed'
+        # A live stall warning remains visible even when the scan coordinator
+        # is blocked; the footer button works during and after the operation.
+        is_collection_scan=('Scanning ' in self.operation_name or 'Checking songs ' in self.operation_name or self.operation_name.startswith('Applying settings'))
+        idle=now-(self.last_progress_at or now)
+        if is_collection_scan and self.operation_count and idle>=45:
+            if not self.scan_stall_notified:
+                self.scan_stall_notified=True
+                self.log_line(f'WARNING: no scan progress for {int(idle)} seconds. Open Live Console.')
+            self.operation_label.setText(f'Scan appears stalled ({int(idle)}s without progress){count} — Live Console')
+            return
         self.operation_label.setText(f'{self.operation_name} · {seconds//60:02d}:{seconds%60:02d} elapsed{count}')
     def start_guided(self,goal,path=None):
         if self.busy():return False
@@ -228,6 +267,8 @@ class Window(QMainWindow):
         if hasattr(self,'audio'): self.audio.update_busy(busy,getattr(self,'cancellable',False))
         if hasattr(self,'playback'): self.playback.update_busy(busy,False)
         self.cancel_button.setEnabled(busy and getattr(self,'cancellable',False))
+        if hasattr(self,'footer_cancel'):
+            self.footer_cancel.setVisible(busy and getattr(self,'cancellable',False));self.footer_cancel.setEnabled(True);self.footer_cancel.setText('Cancel')
         if hasattr(self,'welcome'):self.welcome.update_state()
         if hasattr(self,'adapt'):self.adapt.update_state()
         if hasattr(self,'reserve_button'):self.reserve_button.setEnabled(not busy)
@@ -240,6 +281,8 @@ class Window(QMainWindow):
     def run_job(self,label,fn,on_success,cancellable=False):
         import time
         self.operation_started=time.monotonic();self.operation_name=label;self.operation_count=None
+        self.last_progress_at=self.operation_started
+        self.scan_stall_notified=False
         self.operation_label.setText(label)
         if hasattr(self,'adapt'):self.adapt.next_step.setText(label)
         self.cancellable=cancellable; self.log_line(label); self.progress.setRange(0,0)
@@ -252,7 +295,11 @@ class Window(QMainWindow):
         self.update_buttons(); self.worker.start()
     @Slot(int,int,str)
     def job_progress(self,done,total,name):
-        self.operation_count=(done,total);self.refresh_operation_clock()
+        import time
+        self.operation_count=(done,total)
+        self.last_progress_at=time.monotonic()
+        self.scan_stall_notified=False
+        self.refresh_operation_clock()
         if hasattr(self,'cleaner') and self.goal=='clean':self.cleaner.status.setText(f'{done}/{total} — {name}')
         elif hasattr(self,'adapt') and self.goal=='orange' and self.adapt.mode.currentIndex()==1:self.adapt.bulk.status.setText(f'{done}/{total} — {name}')
         self.progress.setRange(0,total); self.progress.setValue(done)
@@ -267,6 +314,9 @@ class Window(QMainWindow):
     @Slot(str)
     def job_failed(self,error):
         self.log_line('ERROR — '+error)
+        if getattr(self,'operation_name','').startswith(('Scanning ','Checking songs ')):
+            self.log_line('Collection scan failure: open Live Console for worker activity and Export Log.')
+            self.scan_stall_notified=True
         if hasattr(self,'adapt') and self.adapt.mode.currentIndex()==1:self.adapt.bulk.status.setText('Operation failed: '+error)
         self.operation_label.setText('Could not complete: '+error)
         if hasattr(self,'adapt'):self.adapt.next_step.setText('Needs attention: '+error)
@@ -285,6 +335,11 @@ class Window(QMainWindow):
         error_text=self.adapt.next_step.text()
         self.update_buttons()
         if error_text.startswith('Needs attention:'):self.adapt.next_step.setText(error_text)
+        if self.close_after_cancel:
+            self.close_after_cancel=False
+            # The worker has finished before closing the QMainWindow. Avoid
+            # destroying a live QThread and triggering a Qt fatal error.
+            QTimer.singleShot(0,self.close)
     def start_from_audio(self):
         self.start_guided('audio')
     def review_cleanup(self):
@@ -326,7 +381,7 @@ class Window(QMainWindow):
             if self.goal=='orange':self.audio.show_listen()
             elif self.goal=='refine':self.tabs.setCurrentWidget(self.converter)
         def read(cancel):
-            song=load(path,mode,learning_only=True)
+            song=load(path,mode,learning_only=True,retain_open_notes=True)
             # Separate instrument tracks are mixed once (cached) for preview and export.
             from .stems import find_song_audio,cached_mix
             plan=find_song_audio(path,song.metadata);recording=None;mix=None
@@ -412,7 +467,12 @@ class Window(QMainWindow):
         self.run_job('Writing and reopening both exports…',lambda cancel:export_bundle(self.converted,self.report,destination,self.path),
                      lambda details:self.log_line('Export verified: '+str(destination)+'\n'+ '\n'.join(details['warnings'])))
     def cancel(self):
-        if self.worker and self.cancellable: self.worker.requestInterruption(); self.log_line('Cancellation requested…')
+        if self.worker and self.cancellable:
+            self.worker.requestInterruption(); self.log_line('Cancellation requested…')
+            if getattr(self,'operation_name','').startswith(('Scanning ','Checking songs ')):
+                self.log_line('Live Console remains available during cancellation.')
+            self.operation_label.setText('Cancelling… finishing the song in progress')
+            if hasattr(self,'footer_cancel'):self.footer_cancel.setEnabled(False);self.footer_cancel.setText('Cancelling…')
     def save_config(self):
         from dataclasses import asdict
         path,_=QFileDialog.getSaveFileName(self,'Save settings','expert-medium.json','JSON (*.json)')
@@ -439,6 +499,16 @@ class Window(QMainWindow):
                 self.source.setCurrentText(settings.source); self.max_chord.setValue(settings.max_chord)
                 for name,attr in [('Density','density'),('Chords','chords'),('Movement','movement')]: self.sliders[name].setValue(getattr(settings,attr))
             except Exception as e: self.job_failed(str(e))
+    def open_scan_log(self):
+        from .scan_console import ScanConsole
+        if self.scan_console is None:
+            self.scan_console=ScanConsole(self)
+        else:
+            self.scan_console.reload()
+        self.scan_console.show()
+        self.scan_console.raise_()
+        self.scan_console.activateWindow()
+
     def save_diagnostics(self):
         path,_=QFileDialog.getSaveFileName(self,'Save diagnostic log','gh3-studio.log','Log (*.log)')
         if path:
@@ -448,7 +518,12 @@ class Window(QMainWindow):
         if not self.busy() and event.mimeData().hasUrls(): event.acceptProposedAction()
     def dropEvent(self,event):
         paths=[u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
-        if len(paths)!=1: self.log_line('Drop one chart file or one parent folder containing your songs.'); return
+        if len(paths)>1 and all(Path(p).is_dir() for p in paths) and self.tabs.currentWidget() is not self.library:
+            # Several song sources at once: scan them all (each with its subfolders).
+            if self.tabs.currentWidget() in (self.welcome,self.adapt):self.start_medium_collection(paths)
+            else:self.start_guided('clean',paths)
+            event.acceptProposedAction(); return
+        if len(paths)!=1: self.log_line('Drop one chart file, or one or more song folders.'); return
         if Path(paths[0]).is_dir():
             if self.tabs.currentWidget() is self.library:self.library.scan(paths[0])
             elif self.tabs.currentWidget() in (self.welcome,self.adapt):self.start_medium_collection(paths[0])
@@ -466,7 +541,10 @@ class Window(QMainWindow):
         self.open_path(paths[0]); event.acceptProposedAction()
     def closeEvent(self,event):
         if self.busy():
-            self.cancel(); self.log_line('Wait for the current operation to finish before closing.'); event.ignore()
+            self.close_after_cancel=True
+            self.cancel()
+            self.log_line('Close requested: cancelling active work; window will close after worker shutdown.')
+            event.ignore()
         else:
             self.playback.shutdown()
             if getattr(self,'update_checker',None) is not None:self.update_checker.shutdown()

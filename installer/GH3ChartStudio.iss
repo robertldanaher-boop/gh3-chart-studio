@@ -14,6 +14,13 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
+; Windows binary version resources accept only numeric components.
+; Keep the full PEP 440 development version for display and artifact names.
+#if Pos(".dev", AppVersion) > 0
+  #define AppNumericVersion Copy(AppVersion, 1, Pos(".dev", AppVersion) - 1)
+#else
+  #define AppNumericVersion AppVersion
+#endif
 #define AppName "GH3 Chart Studio"
 #define AppUserModelID "GH3ChartStudio.Studio"
 #define ReleasesURL "https://github.com/robertldanaher-boop/gh3-chart-studio/releases"
@@ -28,7 +35,9 @@ AppPublisher=Bob Danaher
 AppPublisherURL={#ReleasesURL}
 AppSupportURL={#ReleasesURL}
 AppUpdatesURL={#ReleasesURL}
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#AppNumericVersion}
+VersionInfoTextVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\{#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=yes

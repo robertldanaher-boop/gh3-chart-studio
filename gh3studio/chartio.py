@@ -4,6 +4,7 @@ import re
 from fractions import Fraction
 from pathlib import Path
 from .model import Song, Note, Phrase, ChartError, BASES
+from .text_encoding import read_song_text
 
 def _event_text(args, tick, warnings):
     """Text of a global event line ('E "section Verse 1"').
@@ -29,7 +30,7 @@ def _event_text(args, tick, warnings):
 
 
 def read_chart(path, *, cleanup=False):
-    text = Path(path).read_text(encoding='utf-8-sig')
+    text, encoding = read_song_text(path)
     sections = {}
     current = None
     pending = None
@@ -50,6 +51,8 @@ def read_chart(path, *, cleanup=False):
             raise ChartError(f'Invalid chart syntax at line {number}')
     if current is not None or pending is not None: raise ChartError('Unclosed chart section')
     song = Song()
+    if encoding not in ('utf-8', 'utf-8-sig'):
+        song.warnings.append(f'{Path(path).name}: decoded {encoding} text; exports use UTF-8.')
     for line in sections.get('Song', []):
         key, sep, value = line.partition('=')
         if not sep: raise ChartError('Invalid Song metadata')

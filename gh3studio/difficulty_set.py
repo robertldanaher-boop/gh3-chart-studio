@@ -2,26 +2,28 @@
 from copy import deepcopy
 import random
 from .model import Note, ChartError
-from .editing import remove_orange_to_medium, prepare_cleanup
+from .sustain_index import SustainIndex
+from .editing import remove_orange_to_medium, prepare_cleanup, replace_open_notes, OPEN_NOTE_MODES, nearest_fret_track
 
 
-def limited_track(song,source,target,lanes,preserve_sustains,seed):
+def limited_track(song,source,target,lanes,preserve_sustains,seed,pattern_preserving=False):
     """Keep allowed gems; place excluded sustains on a repeatable playable lane."""
     original=song.tracks[source];notes=[n for n in original if n.lane<lanes]
     rng=random.Random(seed);transfers=[]
+    index=SustainIndex(notes)
     for note in sorted(n for n in original if n.lane>=lanes and n.length and preserve_sustains):
-        simultaneous={n.lane:n for n in notes if n.tick==note.tick}
+        simultaneous=index.advance(note.tick)
         def clear(lane):
             end=note.tick+max(note.length,simultaneous.get(lane,Note(0,0)).length)
-            return not any(n.lane==lane and n.tick!=note.tick and
-                           (n.tick<note.tick<n.tick+n.length or note.tick<n.tick<end) for n in notes)
+            return not index.conflicts(lane,end)
         free=[l for l in range(lanes) if clear(l)]
         candidates=[l for l in free if l in simultaneous] or free or list(range(lanes))
         lane=rng.choice(candidates);previous=simultaneous.get(lane)
         length=max(note.length,previous.length if previous else 0)
-        if previous:notes.remove(previous)
-        notes.append(Note(note.tick,lane,length))
+        index.replace(previous,Note(note.tick,lane,length))
         transfers.append(dict(tick=note.tick,source_lane=note.lane,lane=lane,length=length))
+    notes=index.notes()
+    if pattern_preserving:notes,transfers=nearest_fret_track(original,lanes)
     fallback=False
     if not notes:
         # Never insert a token placeholder. Retain the authored event rhythm.
@@ -37,19 +39,23 @@ def limited_track(song,source,target,lanes,preserve_sustains,seed):
                      remapped_all_events_to_avoid_empty=fallback,repairs=review['changes'])
 
 
-def complete_conversion(song,source,*,strict=False,randomize_orange_sustains=True,sustain_seed=0):
+def complete_conversion(song,source,*,strict=False,randomize_orange_sustains=True,sustain_seed=0,open_note_mode='remove',pattern_preserving=False):
     """Medium four lanes, Easy three lanes; retain or fill Hard and Expert."""
+    if open_note_mode not in OPEN_NOTE_MODES:raise ChartError('Unknown open-note conversion mode')
+    pattern_preserving=pattern_preserving or open_note_mode=='pattern'
+    open_changes=[]
+    if open_note_mode!='remove':song,open_changes=replace_open_notes(song,open_note_mode)
     if source not in ('Expert','Hard','Medium','Easy') or not song.tracks.get(source):raise ChartError('Select a nonempty source track')
     try:
         result,report=remove_orange_to_medium(song,source,strict=strict,
-            randomize_orange_sustains=randomize_orange_sustains,sustain_seed=sustain_seed)
+            randomize_orange_sustains=randomize_orange_sustains and not pattern_preserving,sustain_seed=sustain_seed,pattern_preserving=pattern_preserving)
     except ChartError as exc:
         if str(exc)!='Removing Orange would leave Medium empty; no output created':raise
         medium,details=limited_track(song,source,'Medium',4,randomize_orange_sustains,sustain_seed)
         result=deepcopy(song)
         for field in ('tracks','phrases','modifiers'):getattr(result,field)['Medium']=getattr(medium,field).get('Medium',[])
         report=dict(source_difficulty=source,source_gems=len(song.tracks[source]),medium_gems=len(result.tracks['Medium']),removed_orange_gems=len(song.tracks[source]),warnings=[],medium_empty_fallback=details)
-    easy,details=limited_track(song,source,'Easy',3,randomize_orange_sustains,sustain_seed)
+    easy,details=limited_track(song,source,'Easy',3,randomize_orange_sustains and not pattern_preserving,sustain_seed,pattern_preserving)
     for field in ('tracks','phrases','modifiers'):getattr(result,field)['Easy']=getattr(easy,field).get('Easy',[])
     filled=[]
     for difficulty in ('Hard','Expert'):
@@ -63,7 +69,9 @@ def complete_conversion(song,source,*,strict=False,randomize_orange_sustains=Tru
     if any(a['needs_review'] for a in anchors):raise ChartError('Tempo anchors disagree with the BPM map; review synchronization')
     result.anchors=[]
     result,cleanup=prepare_cleanup(result,strip_markers=True,trim_sustains=True)
-    cleanup['changes']=anchors+cleanup['changes']
+    cleanup['changes']=open_changes+anchors+cleanup['changes']
+    report['open_note_mode']=open_note_mode
+    report['pattern_preserving']=pattern_preserving
     if cleanup['remaining_errors']:raise ChartError('\n'.join(cleanup['remaining_errors']))
     report['all_difficulty_cleanup']=cleanup
     report['operation']='convert-and-clean-all'

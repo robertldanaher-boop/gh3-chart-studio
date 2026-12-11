@@ -77,7 +77,10 @@ def export_song_folder(song, report, destination, audio_path, source_path=None, 
     return _export_song_folder(song,report,destination,audio_path,source_path,**options)
 
 
-def _export_song_folder(song, report, destination, audio_path, source_path=None, *, clean_all=False, audio_padding_frames=0, editor_all=False, overwrite=False):
+def _export_song_folder(song, report, destination, audio_path, source_path=None, *, clean_all=False, audio_padding_frames=0, editor_all=False, overwrite=False, keep_original_audio=False, experimental_meter=False):
+    """keep_original_audio: copy an Ogg Vorbis recording byte-for-byte whenever no
+    timing silence is needed, instead of re-encoding just to rewrite its title/artist
+    tags (GH3 and TheGHOST do not read them). Faster, and no second lossy encode."""
     destination=Path(destination);audio_path=Path(audio_path)
     combined=bool(report.get("all_difficulty_cleanup") or report.get("conversion",{}).get("all_difficulty_cleanup"))
     if combined:
@@ -103,7 +106,7 @@ def _export_song_folder(song, report, destination, audio_path, source_path=None,
             if any(t not in ticks for t,_ in markers):errors.append(f'{diff} HOPO marker has no playable note')
         if any(n.lane==4 for n in song.tracks.get('Medium',[])):errors.append('ORANGE IS PROHIBITED IN MEDIUM')
         if float(song.metadata.get('Offset','0')) or float(song.metadata.get('SongIniDelay','0')):errors.append('Nonzero audio offset/delay requires review')
-        if any(d!=4 for _,_,d in song.signatures):errors.append('Non-/4 meter requires review')
+        if not experimental_meter and any(d!=4 for _,_,d in song.signatures):errors.append('Non-/4 meter requires review')
         if not any(song.tracks.values()):errors.append('No playable notes')
         checks={'remaining_errors':errors}
     else:_,checks=prepare_medium(song)
@@ -111,18 +114,25 @@ def _export_song_folder(song, report, destination, audio_path, source_path=None,
     if destination.exists() and not overwrite:raise ChartError('Output folder already exists; choose a new folder')
     if overwrite and any(Path(p).resolve().is_relative_to(destination.resolve()) for p in (audio_path,source_path) if p):raise ChartError('Choose an output folder separate from the input song')
     if not audio_path.is_file():raise ChartError('Select the matching full-mix audio file')
+    # Audit the exact GH3 output BEFORE encoding audio or overwriting a song.
+    # TheGHOST imports .chart; it does not need an exported MIDI. Keep MIDI
+    # reading for source folders that contain only notes.mid.
+    from .gh3_profile import lean_events,lean_chart_metadata,lean_ini,omitted_sections,audit_gh3_chart
+    output=copy.deepcopy(song)
+    output.events,events_removed=lean_events(output.events)
+    output.metadata,chart_keys_removed=lean_chart_metadata(output.metadata)
+    output.metadata['MusicStream']='song.ogg'
+    gh3_audit=audit_gh3_chart(output,experimental_meter=experimental_meter)
+    if gh3_audit['errors']:
+        raise ChartError('GH3 Wii compatibility review: '+'; '.join(gh3_audit['errors']))
     destination.parent.mkdir(parents=True,exist_ok=True)
     stage=Path(tempfile.mkdtemp(prefix='.gh3-song-',dir=destination.parent))
     try:
-        audio_details=export_ogg(audio_path,stage/'song.ogg',song.metadata,reconcile_metadata=clean_all or editor_all,padding_frames=audio_padding_frames)
+        import time
+        audio_started=time.perf_counter()
+        audio_details=export_ogg(audio_path,stage/'song.ogg',song.metadata,reconcile_metadata=(clean_all or editor_all) and not keep_original_audio,padding_frames=audio_padding_frames)
+        audio_details['seconds']=round(time.perf_counter()-audio_started,3)
         frames,rate,channels=(audio_details[k] for k in ('frames','sample_rate','channels'))
-        output=copy.deepcopy(song)
-        # GH3-lean output: guitar-only chart (other instrument sections are never
-        # written), practice sections/end events only, minimal [Song] header.
-        from .gh3_profile import lean_events,lean_chart_metadata,lean_ini,omitted_sections
-        output.events,events_removed=lean_events(output.events)
-        output.metadata,chart_keys_removed=lean_chart_metadata(output.metadata)
-        output.metadata['MusicStream']='song.ogg'
         write_chart(output,stage/'notes.chart');reopened=read_chart(stage/'notes.chart')
         if reopened.tracks!=song.tracks or reopened.events!=output.events or reopened.signatures!=song.signatures:
             raise ChartError('Chart note/timing read-back mismatch')
@@ -132,7 +142,8 @@ def _export_song_folder(song, report, destination, audio_path, source_path=None,
             if reopened.modifiers.get(diff,[])!=canonical(song.modifiers.get(diff,[])):raise ChartError('Marker read-back mismatch')
         end=max(n.tick+n.length for notes in song.tracks.values() for n in notes)
         probes={end}|{t for t,_ in song.tempos}
-        drift=max(abs(reopened.seconds(t)-song.seconds(t)) for t in probes)
+        source_seconds=song.seconds_clock(); reopened_seconds=reopened.seconds_clock()
+        drift=max(abs(reopened_seconds(t)-source_seconds(t)) for t in probes)
         if [t for t,_ in reopened.tempos]!=[t for t,_ in song.tempos] or drift>.001:raise ChartError('Tempo read-back mismatch')
         ini=configparser.ConfigParser(interpolation=None)
         ini_values,ini_keys_removed=lean_ini(dict(song.ini_metadata))
@@ -155,7 +166,7 @@ def _export_song_folder(song, report, destination, audio_path, source_path=None,
         lean={'policy':'Guitar Hero III guitar only: no drums, vocals, keys, bass or 6-fret data; song.ogg remains the complete song',
               'instrument_sections_omitted':omitted_sections(song.warnings),'events_removed':events_removed,
               'chart_song_keys_removed':chart_keys_removed,'song_ini_keys_removed':ini_keys_removed}
-        details=dict(report,gh3_lean=lean,source_chart_path=str(Path(source_path).resolve()) if source_path else None,song_identity={field:song.metadata.get(field,'') for field in FIELDS},source_ini_metadata=report.get('source_ini_metadata',dict(song.ini_metadata)),audio_export=audio_details,folder_checks={'medium_orange_gems':0,'chart_reopened':True,'audio_frames':frames,'audio_sample_rate':rate,'audio_channels':channels,'tempo_drift_ms':drift*1000},warnings=list(report.get('warnings',[]))+warnings)
+        details=dict(report,gh3_lean=lean,gh3_audit=gh3_audit,source_chart_path=str(Path(source_path).resolve()) if source_path else None,song_identity={field:song.metadata.get(field,'') for field in FIELDS},source_ini_metadata=report.get('source_ini_metadata',dict(song.ini_metadata)),audio_export=audio_details,folder_checks={'medium_orange_gems':0,'chart_reopened':True,'audio_frames':frames,'audio_sample_rate':rate,'audio_channels':channels,'tempo_drift_ms':drift*1000},warnings=list(report.get('warnings',[]))+warnings)
         def digest(path):
             h=hashlib.sha256()
             with Path(path).open('rb') as f:
@@ -165,7 +176,7 @@ def _export_song_folder(song, report, destination, audio_path, source_path=None,
             if field in song.metadata and reopened.metadata.get(field)!=song.metadata[field]:raise ChartError('Chart metadata read-back mismatch: '+field)
         ini_check=configparser.ConfigParser(interpolation=None);ini_check.read(stage/'song.ini',encoding='utf-8')
         if dict(ini_check['song'])!=dict(ini['song']):raise ChartError('song.ini metadata read-back mismatch')
-        details['warnings']+=audio_details['metadata_warnings']
+        details['warnings']+=gh3_audit['warnings']+audio_details['metadata_warnings']
         details['files_sha256']={p.name:digest(p) for p in stage.iterdir() if p.is_file()}
         details['audio_source_sha256']=digest(audio_path)
         if source_path:details['source_sha256']=digest(source_path)
