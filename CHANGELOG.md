@@ -1,10 +1,21 @@
 # v0.19.7.dev12 — Pattern-preserving replacement
 
+## December 11, 2026 — Dev12 user acceptance and QA 08
+
+- Windows CI 48596591244 succeeded on application commit 8df3af6c1ce08845e6c9900d2a64cb519b6e159b. Python artifact 16428824207 SHA-256 05b6c3163dabd817d5467f8488170e6ac88e8f25154109b5a7fbb7d5e8448cc8 independently matched downloaded archive; installer artifact 16430121261 exists.
+- Bob reported seven test groups passed: natural HOPO, forced HOPO/strum, sustains/chords, tempo/Star Power, chart opens, MIDI opens, and Orange pattern replacement. QA 01 has no Blue by design. QA 07 initially prompted an audio-versus-note-count question, subsequently reported passed. Individual lettered variants/difficulties were not separately confirmed. Dev12 is the new user-validated baseline for reported scope, not certification of every chart.
+- Chrome download permissions were the reported cause of earlier failed downloads. Prefer verified direct application ZIP; keep GitHub run/artifact fallback. No release/tag/merge.
+- User-approved next approach: play real songs, reproduce actual anomalies with isolated synthetic charts, add regressions, and batch QA to minimize ISO builds. Avoid unnecessary hypothetical feature changes.
+- QA 08 note density threshold pending: see docs/qa/QA08.md and scripts/generate_qa08.py. Chart data, results template, and a reproducible tone-only alternative are in repo; the original spoken-cue ZIP distributed in chat is not stored as a binary in GitHub. No application behavior or version change in this QA-only commit. New regression awaits CI.
+- Do not treat player misses as note loss or a game limit. No density cutoff is established. Long-chart capacity is separate.
+
+
+
 - Dev11 Windows CI run 48569812139 passed; Python ZIP artifact 16417382534 exists.
 - New preferred UI policy: Pattern-preserving replacement. Repeated open events map consistently to Blue (Easy Yellow); actual excluded frets clamp to the nearest available lane (Orange -> Blue on Medium, Blue/Orange -> Yellow on Easy). Duplicate same-fret chord collisions merge with longer hold; normal reviewed sustain repair still applies. Legacy removal, smart, HOPO and green remain selectable, and API defaults unchanged for older callers. Original files untouched.
 - Collection and single-song preparation share nearest-fret helper; Clean Only applies the same policy to existing Medium Orange notes. Changing policy queues affected rows, including excluded-fret charts. Checkpoints invalidated. Legacy-specific GUI tests now explicitly select legacy policy, retaining assertions.
-- Gameplay QA standard: cumulative bulk import, descriptive unique song titles and matching INI/chart metadata, spoken cues, instructions with expected input and pass/fail, Hard reference for replacement/removal, one results sheet. Existing QA archives are not in repo; dev12 cumulative pack and actual game validation remain pending.
-- Windows CI pending; no merge/tag/release without explicit approval.
+- Gameplay QA standard: cumulative bulk import, descriptive unique song titles and matching INI/chart metadata, spoken cues, instructions with expected input and pass/fail, Hard reference for replacement/removal, one results sheet. Original QA binary archives are not in repo; see acceptance update above.
+- Windows CI passed; no merge/tag/release without explicit approval.
 
 # v0.19.7.dev11 — Single-song Prepare open-note integration
 
