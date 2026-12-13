@@ -4,7 +4,7 @@ name: Windows tests and installer
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/reviewed-sysex-odd-meter-cleanup]
   pull_request:
   release:
     types: [published]
@@ -134,3 +134,35 @@ jobs:
           $assets += @((Get-ChildItem dist/GH3ChartStudio-Python-*.zip).FullName)
           gh release upload "${{ github.event.release.tag_name }}" $assets --clobber
         shell: pwsh
+
+      - name: Publish verified public development prerelease
+        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/reviewed-sysex-odd-meter-cleanup'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:APP_VERSION -notmatch '^\d+\.\d+\.\d+\.dev\d+$') { throw 'Development versions only' }
+          $tag = "v$env:APP_VERSION"
+          $zip = Get-Item "dist/GH3ChartStudio-Python-$env:APP_VERSION.zip"
+          $exe = Get-Item "installer/output/GH3ChartStudio-Setup-$env:APP_VERSION.exe"
+          python -m zipfile -t $zip.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'ZIP integrity failed' }
+          $assets = @($zip, $exe)
+          $manifest = Join-Path $PWD 'dist/SHA256SUMS.txt'
+          $assets | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content $manifest -Encoding ascii
+          # Never overwrite a previously published version.
+          gh release view $tag --repo $env:GH_REPO 2>$null
+          if ($LASTEXITCODE -eq 0) { throw 'Version already published; bump the development version' }
+          gh release create $tag $zip.FullName $exe.FullName $manifest --repo $env:GH_REPO --target $env:GITHUB_SHA --prerelease --latest=false --title "GH3 Chart Studio $env:APP_VERSION (development test)" --notes "Windows tests and packaging passed. Development test build, not a stable release. See SHA256SUMS.txt for file integrity."
+          if ($LASTEXITCODE -ne 0) { throw 'Prerelease publication failed' }
+          foreach ($asset in $assets) {
+            $url = "https://github.com/$env:GH_REPO/releases/download/$tag/$($asset.Name)"
+            $temp = Join-Path $env:RUNNER_TEMP ("public-" + $asset.Name)
+            curl.exe --fail --location --retry 5 --retry-all-errors --retry-delay 3 --output $temp $url
+            if ($LASTEXITCODE -ne 0) { throw "Public download failed: $url" }
+            if ((Get-FileHash $temp -Algorithm SHA256).Hash -ne (Get-FileHash $asset.FullName -Algorithm SHA256).Hash) { throw "Public download checksum mismatch: $url" }
+            Write-Host "PUBLIC DOWNLOAD VERIFIED: $url"
+          }

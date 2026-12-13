@@ -1,3 +1,5 @@
+**Distribution authorization:** Bob approved public development prereleases only. Windows workflow now publishes dev builds from the exact development branch after all tests, checks ZIP, publishes checksum manifest and anonymously downloads both assets to verify SHA256. Stable releases and main remain untouched. Do not provide asset URLs until verification step succeeds. Existing versions must not be overwritten.
+
 # v0.19.7.dev15 — Metadata intelligence first increment
 
 - Offline evidence-based missing-field repair from explicit folder/filename pairs when one existing field proves orientation; reversed pair repair from matching embedded audio tags. No guesses from ambiguous text.
