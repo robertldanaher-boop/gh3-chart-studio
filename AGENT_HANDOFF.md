@@ -9,6 +9,8 @@ Windows 11 host → VMware Workstation Windows 7 guest installed from verified I
 
 # v0.19.7.dev14 — Stage 1 workflow and metadata consolidation
 
+**Automatic meter policy (dev14 follow-up):** Collection cleanup now defaults to exact /4 equivalents or a 4/4 fallback for valid non-equivalent meters. Both collection views share this setting. Disable it to retain the existing experimental A/B workflow. Right-click review shows recorded meter changes; no manual per-marker editor. BPM and note ticks are untouched by the meter rewrite itself; gameplay effects remain unverified. Low-level API defaults remain strict for explicit experiments. Windows CI pending.
+
 - Shared collection compatibility settings (SysEx, odd meter, open-note policy, audio preservation) update both workspaces within the same app session without starting a scan. Each existing review still requires Apply settings before export when chart policy changes.
 - Correct SysEx error guidance. Queue rows with unresolved issues stay checked except duplicates and separate meter tests; approval/export gates still prevent invalid output. Preserve manual exclusions during rechecks.
 - Duplicate flags disable checkboxes and Select All cannot reselect duplicates; export independently filters duplicate rows and logs them.

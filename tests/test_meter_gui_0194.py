@@ -11,6 +11,7 @@ def test_set_aside_normal_and_ab_export(app,tmp_path):
     path=fixture(root/'odd',metadata={'Name':'Odd','Artist':'Band'})
     song=read_chart(path);song.signatures=[(0,7,8)];write_chart(song,path)
     w=Window();w.show();panel=w.cleaner
+    panel.odd_meter_cleanup.setChecked(False)  # explicitly retain unresolved meters for A/B testing
     assert w.start_guided('clean',str(root));wait(w);app.processEvents()
     assert w.tabs.currentWidget() is panel
     assert panel.isVisible()

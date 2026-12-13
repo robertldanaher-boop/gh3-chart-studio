@@ -84,8 +84,9 @@ class CleanerPanel(QWidget):
         self.sysex_cleanup.setToolTip('Opt in to remove unsupported guitar SysEx messages in MIDI input. Note timing is retained, but special gameplay mechanics may be lost.')
         self.sysex_cleanup.toggled.connect(self.settings_changed)
         content.addWidget(self.sysex_cleanup)
-        self.odd_meter_cleanup=QCheckBox('Allow reviewed odd-meter conversion to 4/4')
-        self.odd_meter_cleanup.setToolTip('Opt in to replace otherwise unsupported meters such as 7/8 with 4/4. Note ticks and BPM are preserved, but bar grouping and meter-dependent gameplay may change.')
+        self.odd_meter_cleanup=QCheckBox('Automatically correct incompatible time signatures')
+        self.odd_meter_cleanup.setChecked(True)
+        self.odd_meter_cleanup.setToolTip('Exact quarter-note equivalents are always used when possible. By default, other valid incompatible meters become 4/4; note ticks and BPM are retained. Gameplay effects remain unverified. Uncheck to set these charts aside for A/B testing.')
         self.odd_meter_cleanup.toggled.connect(self.settings_changed)
         content.addWidget(self.odd_meter_cleanup)
         density_notice=QLabel('Over 3,500 fret gems: preserve notes and export to a separate High Note Count Tests folder.')
@@ -248,11 +249,26 @@ class CleanerPanel(QWidget):
         from PySide6.QtWidgets import QApplication
         menu.addAction('Copy source path',lambda:QApplication.clipboard().setText(row['path']))
         menu.addAction('Copy issue details',lambda:QApplication.clipboard().setText('\n'.join(row['errors']+row['warnings'])))
+        if any(c.get('field')=='Time signature' for c in row['changes']) or row.get('meter_test'):
+            menu.addAction('Review time signature changes…',lambda:self.review_meter_details(index.row()))
         if issue_category(row)[0]==1:
             menu.addAction('Enable reviewed SysEx removal',lambda:self.sysex_cleanup.setChecked(True))
         if row.get('meter_test'):
             menu.addAction('Enable reviewed odd-meter correction',lambda:self.odd_meter_cleanup.setChecked(True))
         menu.exec(self.table.viewport().mapToGlobal(pos))
+    def review_meter_details(self,index):
+        row=self.rows[index]
+        dialog=QDialog(self);dialog.setWindowTitle('Time signature compatibility review')
+        layout=QVBoxLayout(dialog)
+        intro=QLabel('Meter changes alter bar grouping, not the BPM map or note timing. The 4/4 fallback has not been verified in Wii gameplay.')
+        intro.setWordWrap(True);layout.addWidget(intro)
+        source=QLabel(row['path']);source.setWordWrap(True);layout.addWidget(source)
+        review=QTextEdit();review.setReadOnly(True);layout.addWidget(review)
+        lines=[f"Tick {c.get('tick','?')}: {c.get('from','?')} → {c.get('to','?')} | {c.get('reason','')}" for c in row['changes'] if c.get('field')=='Time signature']
+        lines+=['Unresolved: '+str(m) for m in row.get('meter_test',[])]
+        review.setPlainText('\n'.join(lines) or 'No meter changes recorded.')
+        buttons=QDialogButtonBox(QDialogButtonBox.Close);buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
+        dialog.resize(560,350);dialog.exec()
     def open_issue(self,index,column):
         if self.owner.busy() or self.settings_pending():return
         self.table.selectRow(index)
@@ -260,7 +276,7 @@ class CleanerPanel(QWidget):
         if category==0:self.edit_metadata()
         elif category==3:self.choose_audio()
         elif category==1:self.sysex_cleanup.setChecked(True)
-        elif category==2:self.odd_meter_cleanup.setChecked(True)
+        elif category==2:self.review_meter_details(index)
     def render_metadata_review(self):
         self.metadata_review_rows=[i for i,r in enumerate(self.rows) if issue_category(r)[0]==0]
         table=self.metadata_review

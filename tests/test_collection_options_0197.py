@@ -56,7 +56,7 @@ def test_meter_toggle_inspects_only_affected_and_restores_blocker(app,tmp_path,m
     odd=fixture(root/'Artist - Odd',metadata={'Name':'Odd','Artist':'Artist'})
     song=read_chart(odd);song.signatures=[(0,7,8)];write_chart(song,odd)
     w=Window();w.show();panel=w.cleaner
-    w.tabs.setCurrentWidget(panel);panel.scan(root);wait(w)
+    w.tabs.setCurrentWidget(panel);panel.odd_meter_cleanup.setChecked(False);panel.scan(root);wait(w)
     normal=next(r for r in panel.rows if r['path']!=str(odd))
     calls=[];real=cleaner_gui.inspect_chart
     def inspect(path,*args,**kwargs):
