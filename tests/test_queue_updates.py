@@ -38,13 +38,13 @@ def test_update_rows_changes_only_those_rows_and_keeps_place(app, tmp_path):
     assert all(a is b for row_a, row_b in zip(before, after) for a, b in zip(row_a, row_b))   # no items recreated
     assert panel.table.rowCount() == 300 and panel.rows[150] is blocked and panel.rows[200] is moved
     assert panel.table.currentRow() == 150                                                     # place kept
-    assert panel.table.item(150, 3).text().startswith('BLOCKED: Time signature 7/8')
-    assert panel.table.item(150, 0).checkState() == Qt.Unchecked                               # blocked -> unchecked
+    assert panel.table.item(150, 3).text().startswith('Time signature review: Time signature 7/8')
+    assert panel.table.item(150, 0).checkState() == Qt.Checked                                 # repair remains queued
     assert panel.table.item(3, 0).checkState() == Qt.Unchecked                                 # user's choice kept
     assert panel.table.item(4, 0).checkState() == Qt.Checked
     assert panel.table.item(200, 1).text() == 'Song 200 (fixed)'
     assert panel.table.item(200, 0).checkState() == Qt.Checked                                 # new source starts checked
-    assert '1 blocked' in panel.selection_summary.text() and 'Song 150' in panel.details.toPlainText()
+    assert '1 need action / queued' in panel.selection_summary.text() and 'Song 150' in panel.details.toPlainText()
 
     panel.filter.setCurrentIndex(2)                                                            # ready only
     assert panel.table.isRowHidden(150) and not panel.table.isRowHidden(200)
@@ -59,6 +59,7 @@ def test_compatibility_refresh_keeps_selection_and_untouched_rows(app, tmp_path)
     song = read_chart(odd); song.signatures = [(0, 7, 8)]; write_chart(song, odd)
 
     w = Window(); w.show(); panel = w.cleaner
+    panel.odd_meter_cleanup.setChecked(False)  # explicitly exercise manual review mode
     panel.scan(root); wait(w); app.processEvents()
     paths = [Path(r['path']).parent.name for r in panel.rows]
     blocked, last = paths.index('b song'), paths.index('c song')

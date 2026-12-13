@@ -36,7 +36,7 @@ def issue_category(row):
     if row.get('duplicate_of'):return (8,'Duplicate')
     if 'missing name:' in errors or 'missing artist:' in errors:return (0,'Metadata required')
     if 'guitar sysex mechanics' in errors:return (1,'Queued for SysEx review')
-    if row.get('meter_test'):return (2,'Time signature review')
+    if row.get('meter_test') or ('time signature' in errors and 'x/4 equivalent' in errors):return (2,'Time signature review')
     if 'audio' in errors:return (3,'Audio required')
     if 'source track available' in errors:return (4,'Source difficulty required')
     if errors:return (5,'Action needed')
@@ -982,7 +982,7 @@ class CleanerPanel(QWidget):
         dialog=QDialog(self);dialog.setWindowTitle('Verify song metadata');form=QFormLayout(dialog);fields={}
         source=Path(self.rows[index]['path'])
         for label,value in [('Original folder',source.parent.name),('Filename',source.name),('Full source path',str(source))]:
-            field=QLineEdit(value);field.setReadOnly(True);form.addRow(label,field)
+            field=QLabel(value);field.setWordWrap(True);field.setTextInteractionFlags(Qt.TextSelectableByMouse);form.addRow(label,field)
         for key in FIELDS:
             edit=QLineEdit(self.rows[index]['metadata'].get(key,''));form.addRow(key+(' *' if key in ('Name','Artist') else ''),edit);fields[key]=edit
         buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);form.addRow(buttons)
