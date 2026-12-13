@@ -94,7 +94,7 @@ def read_midi(path, phrase_mode='modern', *, strip_guitar_sysex=False, retain_op
                     spans.append((start,msg.note,absolute-start))
             elif guitar and msg.type=='sysex':
                 if not strip_guitar_sysex:
-                    raise ChartError('Guitar SysEx mechanics are unsupported. Enable the reviewed SysEx removal option in Clean songs to discard these markers without changing guitar note positions.')
+                    raise ChartError('Guitar SysEx mechanics are unsupported. Enable Allow reviewed MIDI SysEx removal in the current collection workspace, then Apply settings & update review. This discards unsupported markers without changing guitar note positions.')
                 stripped_sysex.append((absolute, bytes(msg.data).hex()))
         if guitar and active:
             # A note still sounding when the track ends: end it at the track end.

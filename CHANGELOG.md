@@ -1,3 +1,13 @@
+# v0.19.7.dev14 — Stage 1 workflow and metadata consolidation
+
+- Shared collection compatibility settings (SysEx, odd meter, open-note policy, audio preservation) update both workspaces within the same app session without starting a scan. Each existing review still requires Apply settings before export when chart policy changes.
+- Correct SysEx error guidance. Queue rows with unresolved issues stay checked except duplicates and separate meter tests; approval/export gates still prevent invalid output. Preserve manual exclusions during rechecks.
+- Duplicate flags disable checkboxes and Select All cannot reselect duplicates; export independently filters duplicate rows and logs them.
+- Group issues using visual row ordering without changing logical worker indexes; status header groups issues, title/artist headers sort. New metadata/SysEx/audio filters and right-click song actions; double-click common repair statuses. 
+- Metadata review tab supports inline title/artist edits, original folder and filename, full-path tooltip, and targeted batch reinspection. Existing individual metadata dialog also shows source context. No source files changed.
+- Stage 2 remains: one actual collection workspace, three independently selectable generation operations, persistence across launches, richer metadata suggestions and multi-song repair approval. Retain existing two views for this stage so established conversion paths remain testable.
+- Dev13 Windows CI 49141400454 passed. Dev14 CI pending. No merge/tag/release.
+
 # v0.19.7.dev13 — Preserve high-note-count charts for isolated gameplay testing
 
 - User direction: do not thin tracks to meet TheGHOST FAQ's reported ~3500-note freeze threshold. Perform other compatibility fixes as usual. Classify any source or cleaned guitar difficulty above 3500 fret gems (chords count per fret) for separate individual testing; 3500 itself stays normal.

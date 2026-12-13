@@ -78,6 +78,9 @@ def test_gui_scans_several_sources_skips_duplicates_and_exports_per_source(app, 
     panel.filter.setCurrentIndex(3)
     assert [i for i in range(4) if not panel.table.isRowHidden(i)] == dup
     panel.filter.setCurrentIndex(0)
+    panel.select_all.click()
+    assert panel.table.item(dup[0],0).checkState()==Qt.Unchecked
+    assert not panel.table.item(dup[0],0).flags() & Qt.ItemIsUserCheckable
 
     base = Path(panel.output_path.text())
     assert base == (tmp_path / 'GH3 Cleaned Output').resolve()

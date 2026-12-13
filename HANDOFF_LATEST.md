@@ -1,11 +1,21 @@
-Active agent: none (dev13 candidate submitted for CI); last verified Windows CI: dev12 (48896462297); user-validated baseline: dev12 (seven reported gameplay groups).
-Updated December 13, 2026 · v0.19.7.dev13 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
+Active agent: none (dev14 stage 1 submitted); last verified Windows CI: dev13 (49141400454); user-validated gameplay baseline: dev12.
+Updated December 13, 2026 · v0.19.7.dev14 · review branch `fix/reviewed-sysex-odd-meter-cleanup` · draft PR #2
 
 **Single source of truth:** Before any new development, check the current PR head, Windows CI status and generated artifact. One coding agent at a time. Do not merge into main, tag or publish a release without Bob's explicit approval. Keep all original tests and add regressions; do not weaken assertions to make CI pass. Use the repository packaging script and provide a direct verified full ZIP from a successful Windows run.
 
 ## Master manual QA environment (user-confirmed December 11, 2026)
 
 Windows 11 host → VMware Workstation Windows 7 guest installed from verified ISO → TheGHOST bulk import and game ISO build. VMware Tools driver media mounted as a virtual CD/DVD ISO provides USB storage support. The established virtual network drive transfers finished game ISOs to Windows 11, where Dolphin runs them. Use Mayflash DolphinBar Mode 4 and the original Nintendo Wii Remote attached to the guitar; pair with SYNC on the DolphinBar and the Wii Remote in the guitar. Dolphin uses Real Wii Remote. See [the full reference setup](docs/QA_TEST_ENVIRONMENT.md). This is the manual acceptance environment, not a CI dependency. Exact software versions, share path and checksums have not been supplied.
+
+# v0.19.7.dev14 — Stage 1 workflow and metadata consolidation
+
+- Shared collection compatibility settings (SysEx, odd meter, open-note policy, audio preservation) update both workspaces within the same app session without starting a scan. Each existing review still requires Apply settings before export when chart policy changes.
+- Correct SysEx error guidance. Queue rows with unresolved issues stay checked except duplicates and separate meter tests; approval/export gates still prevent invalid output. Preserve manual exclusions during rechecks.
+- Duplicate flags disable checkboxes and Select All cannot reselect duplicates; export independently filters duplicate rows and logs them.
+- Group issues using visual row ordering without changing logical worker indexes; status header groups issues, title/artist headers sort. New metadata/SysEx/audio filters and right-click song actions; double-click common repair statuses. 
+- Metadata review tab supports inline title/artist edits, original folder and filename, full-path tooltip, and targeted batch reinspection. Existing individual metadata dialog also shows source context. No source files changed.
+- Stage 2 remains: one actual collection workspace, three independently selectable generation operations, persistence across launches, richer metadata suggestions and multi-song repair approval. Retain existing two views for this stage so established conversion paths remain testable.
+- Dev13 Windows CI 49141400454 passed. Dev14 CI pending. No merge/tag/release.
 
 # v0.19.7.dev13 — Preserve high-note-count charts for isolated gameplay testing
 
