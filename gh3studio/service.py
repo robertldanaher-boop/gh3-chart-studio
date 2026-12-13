@@ -40,7 +40,7 @@ def load(path, phrase_mode='modern', *, learning_only=False, cleanup=False, stri
         song.warnings=checks["warnings"]
     return song
 
-def export_bundle(song, report, destination, source_path=None):
+def export_bundle(song, report, destination, source_path=None, *, experimental_note_count=False):
     """Stage, reopen, verify, then rename a new directory; never overwrite.
 
     Writes notes.chart only. GH3 reads neither .chart nor .mid; TheGHOST imports
@@ -50,10 +50,12 @@ def export_bundle(song, report, destination, source_path=None):
     destination=Path(destination)
     if destination.exists(): raise ChartError('Output folder already exists. Choose a new folder name.')
     ensure_valid(song,True)
-    from .gh3_profile import audit_gh3_chart
+    from .gh3_profile import audit_gh3_chart,is_high_note_count_destination
     # Advanced chart-only exports obey the same GH3-only safety rules as song
     # folders. MIDI remains an input/fixture format, not a game export format.
-    gh3_audit=audit_gh3_chart(song)
+    if experimental_note_count and not is_high_note_count_destination(destination):
+        raise ChartError('High-note-count tests must use a separate High Note Count Tests folder')
+    gh3_audit=audit_gh3_chart(song,experimental_note_count=experimental_note_count)
     if gh3_audit['errors']:
         raise ChartError('GH3 Wii compatibility review: '+'; '.join(gh3_audit['errors']))
     if float(song.metadata.get('Offset','0'))!=0:

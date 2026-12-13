@@ -77,7 +77,7 @@ def export_song_folder(song, report, destination, audio_path, source_path=None, 
     return _export_song_folder(song,report,destination,audio_path,source_path,**options)
 
 
-def _export_song_folder(song, report, destination, audio_path, source_path=None, *, clean_all=False, audio_padding_frames=0, editor_all=False, overwrite=False, keep_original_audio=False, experimental_meter=False):
+def _export_song_folder(song, report, destination, audio_path, source_path=None, *, clean_all=False, audio_padding_frames=0, editor_all=False, overwrite=False, keep_original_audio=False, experimental_meter=False, experimental_note_count=False):
     """keep_original_audio: copy an Ogg Vorbis recording byte-for-byte whenever no
     timing silence is needed, instead of re-encoding just to rewrite its title/artist
     tags (GH3 and TheGHOST do not read them). Faster, and no second lossy encode."""
@@ -122,7 +122,10 @@ def _export_song_folder(song, report, destination, audio_path, source_path=None,
     output.events,events_removed=lean_events(output.events)
     output.metadata,chart_keys_removed=lean_chart_metadata(output.metadata)
     output.metadata['MusicStream']='song.ogg'
-    gh3_audit=audit_gh3_chart(output,experimental_meter=experimental_meter)
+    from .gh3_profile import is_high_note_count_destination
+    if experimental_note_count and not is_high_note_count_destination(destination):
+        raise ChartError('High-note-count tests must use a separate High Note Count Tests folder')
+    gh3_audit=audit_gh3_chart(output,experimental_meter=experimental_meter,experimental_note_count=experimental_note_count)
     if gh3_audit['errors']:
         raise ChartError('GH3 Wii compatibility review: '+'; '.join(gh3_audit['errors']))
     destination.parent.mkdir(parents=True,exist_ok=True)
@@ -188,6 +191,9 @@ def _export_song_folder(song, report, destination, audio_path, source_path=None,
         if editor_all:
             readme=stage/'IMPORT_README.txt'
             readme.write_text(readme.read_text(encoding='utf-8').replace('Use the Medium difficulty for the four-fret output. Expert/Hard remain authored source tracks.','All included difficulties reflect the editor working copy; see validation.json for edit history.'),encoding='utf-8')
+        if experimental_note_count:
+            readme=stage/'IMPORT_README.txt'
+            readme.write_text('EXPERIMENTAL HIGH NOTE COUNT — TEST INDIVIDUALLY. The reported 3500-gem threshold is not validated. Game freezes are possible. Do not bulk import with normal songs.\n\n'+readme.read_text(encoding='utf-8'),encoding='utf-8')
         from .output_replace import publish
         publish(stage,destination,overwrite)
         return details

@@ -17,6 +17,7 @@ from .song_export import export_song_folder
 from .validation import validate
 from .model import ChartError
 from .dense_review import reduce_dense_difficulties
+from .gh3_profile import over_limit_gems, high_note_count_root, is_high_note_count_destination
 
 
 def fingerprint(path, cache=None):
@@ -222,6 +223,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                 if not nested and covered and before==after:
                     row['source_snapshot']={'key':key,'extra':extra,'inventory':after,
                                             'row':copy.deepcopy(row),'song':copy.deepcopy(song)}
+        source_excessive=over_limit_gems(song)
         with scan_stage('normalize-meter',path):
             original_signatures=list(song.signatures)
             if meter_variant=='as charted':
@@ -336,17 +338,17 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                 intent_sources={d:source if d in ('Easy','Medium') or d in filled else d for d in clean.tracks}
             intent=restore_hopo_intent(clean,song,intent_sources,include_natural=True)
             row['changes'].append({'action':'recompute meter-dependent HOPO intent','difficulties':intent})
-        # Opt-in only: reduce over-limit tracks in a separate export working copy.
-        # The source Song and MIDI/chart files stay unchanged. Keep the normal
-        # GH3 audit as the final gate before any output is written.
-        excessive={d:len(ns) for d,ns in clean.tracks.items() if len(ns)>3500}
+        # Preserve note counts by default; ordinary compatibility cleanup still applies.
+        # The old reducer remains available only to explicit legacy API callers.
+        excessive=over_limit_gems(clean)
         if excessive and reduce_dense:
             with scan_stage('reduce-dense',path):
                 repairs=reduce_dense_difficulties(clean,max_gems=3400)
             row['changes']+=repairs
-            row['warnings'].append('Reviewed Wii note-density reduction changes playable note patterns and HOPO behavior; compare the test export with the original in TheGHOST and Dolphin.')
-        elif excessive:
-            row['errors'].append('GH3 Wii fret gems over 3500: '+', '.join(f'{d} {n}' for d,n in excessive.items())+'. Enable reviewed dense-track test conversion, then inspect the proposed changes.')
+            row['warnings'].append('Explicit legacy Wii note-density reduction changes playable note patterns and HOPO behavior; compare with the original in TheGHOST and Dolphin.')
+        elif source_excessive or excessive:
+            row['high_note_count_test']={'source_over_limit':source_excessive,'output_over_limit':excessive}
+            row['warnings'].append('High-note-count test: preserve playable notes except ordinary compatibility repairs; separate export and individual Wii testing required. Source over 3500: '+str(source_excessive)+'; output over 3500: '+str(excessive))
         row['song']=clean if not row['errors'] else None
     except Exception as exc:row['errors'].append(str(exc))
     total=time.perf_counter()-started
@@ -924,6 +926,12 @@ def _export_one(row,folder,keep_original_audio):
         timing['verify_sources']=round(time.perf_counter()-mark,3)
         song=copy.deepcopy(row['song'])
         report={'operation':'clean-all-guitar-difficulties','cleanup_changes':row['changes'],'warnings':row['warnings'],'source_hashes':row['hashes']}
+        high_test=bool(row.get('high_note_count_test') or over_limit_gems(song))
+        if high_test:
+            if not is_high_note_count_destination(folder):raise ChartError('High-note-count test must use the separate testing folder')
+            report['high_note_count_test']=dict(row.get('high_note_count_test') or {},output_over_limit=over_limit_gems(song))
+            result['high_note_count_test']=report['high_note_count_test']
+            lines.append('HIGH NOTE COUNT TEST | '+json.dumps(report['high_note_count_test']))
         if row.get('meter_variant'):
             report['experimental_meter_variant']=row['meter_variant']
             report['warnings']=list(report['warnings'])+['Experimental meter test; Wii gameplay not verified.']
@@ -937,7 +945,7 @@ def _export_one(row,folder,keep_original_audio):
         if row.get('audio_stems'):lines.append('AUDIO TRACKS | mixing '+', '.join(Path(p).name for p in row['audio_stems']))
         mark=time.perf_counter()
         details=export_song_folder(song,report,folder,row.get('audio_stems') or row['audio'],row['path'],clean_all=True,
-                                   audio_padding_frames=sync.get('audio_padding_frames',0),overwrite=True,keep_original_audio=keep_original_audio,experimental_meter=row.get('meter_variant')=='as charted')
+                                   audio_padding_frames=sync.get('audio_padding_frames',0),overwrite=True,keep_original_audio=keep_original_audio,experimental_meter=row.get('meter_variant')=='as charted',experimental_note_count=high_test)
         audio=details['audio_export']
         timing['audio']=audio.get('seconds',0);timing['audio_operation']=audio.get('operation','')
         timing['chart_and_files']=round(time.perf_counter()-mark-timing['audio'],3)
@@ -960,7 +968,7 @@ def _export_one(row,folder,keep_original_audio):
     return result,lines,timing
 
 
-def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lambda done,total,name:None,skipped=(),*,keep_original_audio=True,workers=None):
+def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lambda done,total,name:None,skipped=(),*,keep_original_audio=True,workers=None,high_note_count_destination=None):
     """Export rows; `skipped` rows (blocked songs the user chose to skip) are logged
     and reported with their reason, without an export attempt or traceback.
 
@@ -989,7 +997,8 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
         results.append({'source':row['path'],'status':'skipped','error':reason})
     # Folder names first, in order, exactly as a one-at-a-time export would choose them.
     from .song_identity import export_folder_path
-    reserved=set();folders=[]
+    reserved={};folders=[]
+    test_dest=None
     for row in rows:
         folder=None
         if not row['errors'] and row['song'] is not None:
@@ -998,10 +1007,18 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
                 suffix=' [TS '+row['meter_variant']+']'
                 title=identity.get('Name','Song')
                 identity=dict(identity,Name=title[:-len(suffix)][:48-len(suffix)].rstrip()+suffix)
-            folder=export_folder_path(dest,identity,row['path'],reserved);reserved.add(folder.name.casefold())
+            parent=dest
+            if row.get('high_note_count_test') or over_limit_gems(row['song']):
+                if test_dest is None:
+                    test_dest=Path(high_note_count_destination or high_note_count_root(dest)).resolve()
+                    if not safe_export_destination(root,test_dest) or test_dest==dest or test_dest.is_relative_to(dest) or dest.is_relative_to(test_dest) or not is_high_note_count_destination(test_dest):
+                        raise ChartError('High-note-count tests need a separate safe output tree outside the normal export')
+                parent=test_dest
+            names=reserved.setdefault(parent,set())
+            folder=export_folder_path(parent,identity,row['path'],names);names.add(folder.name.casefold())
         folders.append(folder)
     def summary(final=False):
-        data={'results':results,'requested':len(rows),'skipped':len(skipped),'processed':len(results)-len(skipped)}
+        data={'results':results,'requested':len(rows),'skipped':len(skipped),'processed':len(results)-len(skipped),'high_note_count_test_root':str(test_dest) if test_dest else None,'high_note_count_exported':sum(r['status']=='exported' and bool(r.get('high_note_count_test')) for r in results)}
         if final:data['cancelled']=bool(cancel());data['workers']=workers;data['seconds']=round(time.perf_counter()-started,3)
         (dest/'cleanup_summary.json').write_text(json.dumps(data,indent=2),encoding='utf-8')
     from concurrent.futures import ThreadPoolExecutor

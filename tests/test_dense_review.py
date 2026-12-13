@@ -39,15 +39,17 @@ def test_reduction_is_opt_in_deterministic_and_keeps_timing():
     assert len(orig.tracks['Expert'])==3800
 
 
-def test_scan_flags_dense_track_until_reviewed(tmp_path):
+def test_scan_preserves_dense_track_and_flags_separate_test(tmp_path):
     folder=tmp_path/'songs'/'Band - Song'
     folder.mkdir(parents=True)
     song=dense_song()
     write_chart(song,folder/'notes.chart')
     sf.write(folder/'song.wav',np.zeros(4410),44100)
     normal=inspect_chart(folder/'notes.chart')
-    assert any('over 3500' in err for err in normal['errors'])
-    assert normal['song'] is None
+    assert not normal['errors']
+    assert len(normal['song'].tracks['Expert'])==3800
+    assert normal['high_note_count_test']['output_over_limit']=={'Expert':3800}
+    assert not any(c['action']=='reduce high-density GH3 Wii track' for c in normal['changes'])
     allowed=inspect_chart(folder/'notes.chart',reduce_dense=True)
     assert not allowed['errors']
     assert len(allowed['song'].tracks['Expert'])<=3400

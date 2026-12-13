@@ -1,3 +1,11 @@
+# v0.19.7.dev13 — Preserve high-note-count charts for isolated gameplay testing
+
+- User direction: do not thin tracks to meet TheGHOST FAQ's reported ~3500-note freeze threshold. Perform other compatibility fixes as usual. Classify any source or cleaned guitar difficulty above 3500 fret gems (chords count per fret) for separate individual testing; 3500 itself stays normal.
+- Collection export places flagged songs in a sibling `<output> - High Note Count Tests` tree, outside normal bulk-import output, with separate per-source folders when applicable. Review queue shows test status/filter, reports and import instructions warn of possible freezes. Preserve source files and prior exports; use a fresh output destination for a clean split.
+- Explicit experimental note-count audit bypasses only the count check and requires a marked separate test path. Other structural checks stay active. Single-song and chart-only GUI exports route over-limit output to a sibling test tree. Legacy reducer retained only for explicit lower-level API callers; GUI checkbox removed. Advanced editor remains strict until its routing is updated.
+- Checkpoint schema 9; regression tests cover 3500/3501 boundary, note count preservation, other repair, split export, warnings and strict normal audit. QA 09 real-song reference and capacity testing remain pending; no new runtime limit established.
+- Prior dev12 Windows CI runs 48596591244, 48895959320 and 48896462297 passed. Dev13 CI pending; no merge/tag/release without explicit user approval.
+
 # v0.19.7.dev12 — Pattern-preserving replacement
 
 ## December 11, 2026 — Dev12 user acceptance and QA 08

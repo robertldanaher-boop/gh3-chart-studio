@@ -449,6 +449,11 @@ class Window(QMainWindow):
         from .song_export import export_song_folder
         song=song if song is not None else self.converted
         report=report if report is not None else self.report
+        from .gh3_profile import over_limit_gems,single_high_note_count_destination
+        high_test=bool(over_limit_gems(song))
+        if high_test:
+            destination=single_high_note_count_destination(destination)
+            report=dict(report,high_note_count_test={'output_over_limit':over_limit_gems(song)})
         mixed=getattr(self,'audio_mix',None)
         if mixed and audio and Path(audio).resolve()==Path(mixed[0]).resolve():
             from .stems import describe
@@ -462,9 +467,12 @@ class Window(QMainWindow):
             if report.get('hopo_assistance'):
                 self.playback.threshold.setValue(1/2.95)
                 self.playback.status.setText('Exported with HOPO assistance. Set TheGHOST HOPO measure to 2.95 and verify in-game. '+str(report['hopo_assistance']['estimated_hopo_percent'])+'% estimated HOPO events.')
-        self.run_job('Exporting chart, full-mix audio and song.ini…',lambda cancel:export_song_folder(song,report,destination,audio,self.path,editor_all=bool(report.get("all_difficulty_cleanup") and report.get("hopo_assistance")),overwrite=True),ready)
+        self.run_job('Exporting chart, full-mix audio and song.ini…',lambda cancel:export_song_folder(song,report,destination,audio,self.path,editor_all=bool(report.get("all_difficulty_cleanup") and report.get("hopo_assistance")),overwrite=True,experimental_note_count=high_test),ready)
     def export_to(self,destination):
-        self.run_job('Writing and reopening both exports…',lambda cancel:export_bundle(self.converted,self.report,destination,self.path),
+        from .gh3_profile import over_limit_gems,single_high_note_count_destination
+        high_test=bool(over_limit_gems(self.converted))
+        if high_test:destination=single_high_note_count_destination(destination)
+        self.run_job('Writing and reopening both exports…',lambda cancel:export_bundle(self.converted,self.report,destination,self.path,experimental_note_count=high_test),
                      lambda details:self.log_line('Export verified: '+str(destination)+'\n'+ '\n'.join(details['warnings'])))
     def cancel(self):
         if self.worker and self.cancellable:

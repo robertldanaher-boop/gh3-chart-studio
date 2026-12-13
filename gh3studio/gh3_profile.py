@@ -82,7 +82,38 @@ def omitted_sections(warnings):
     return sorted({w[len(prefix):] for w in warnings if w.startswith(prefix)})
 
 
-def audit_gh3_chart(song, *, experimental_meter=False):
+WII_NOTE_GEM_LIMIT = 3500
+HIGH_NOTE_COUNT_SUFFIX = ' - High Note Count Tests'
+
+
+def over_limit_gems(song):
+    return {d:len(notes) for d,notes in song.tracks.items() if len(notes)>WII_NOTE_GEM_LIMIT}
+
+
+def high_note_count_root(destination):
+    from pathlib import Path
+    path=Path(destination).resolve()
+    if not path.name:
+        raise ChartError('Choose a named export folder for separate high-note-count testing')
+    return path.with_name(path.name+HIGH_NOTE_COUNT_SUFFIX)
+
+
+def is_high_note_count_destination(destination):
+    from pathlib import Path
+    return any(part.casefold().endswith(HIGH_NOTE_COUNT_SUFFIX.casefold()) for part in Path(destination).resolve().parts)
+
+
+def single_high_note_count_destination(destination):
+    from pathlib import Path
+    path=Path(destination).resolve()
+    if is_high_note_count_destination(path):
+        return path
+    if not path.parent.name:
+        return high_note_count_root(path)
+    return high_note_count_root(path.parent)/path.name
+
+
+def audit_gh3_chart(song, *, experimental_meter=False, experimental_note_count=False):
     """Conservative pre-export gate derived from TheGHOST v0.47 Chart.cs.
 
     This is a *structural* validation, not a guarantee that an ISO or song will
@@ -106,8 +137,9 @@ def audit_gh3_chart(song, *, experimental_meter=False):
         # Nanook's FAQ reports in-song freezes beyond ~3500 notes. Count gems
         # conservatively; a multiple-fret chord contains multiple gems.
         count=len(notes)
-        if count>3500:
-            errors.append(f'{diff} contains {count} fret gems: TheGHOST FAQ reports GH3 Wii freezes above approximately 3500; reduce or review this track before export')
+        if count>WII_NOTE_GEM_LIMIT:
+            message=f'{diff} contains {count} fret gems: TheGHOST FAQ reports GH3 Wii freezes above approximately 3500; individual gameplay testing required'
+            (warnings if experimental_note_count else errors).append(message)
         elif count>3000:
             warnings.append(f'{diff} contains {count} fret gems and approaches the reported GH3 Wii freeze threshold')
         ticks={n.tick for n in notes}
@@ -126,6 +158,8 @@ def audit_gh3_chart(song, *, experimental_meter=False):
         errors.append('No playable guitar notes to export')
     return {'errors':sorted(set(errors)), 'warnings':sorted(set(warnings)),
             'note_gems_by_difficulty':{d:len(ns) for d,ns in song.tracks.items()},
+            'over_limit_note_gems':over_limit_gems(song),
+            'experimental_note_count':bool(experimental_note_count),
             'midi_output_required':False,
             'profile':'TheGHOST Wii GH3 v0.47: .chart import, Ogg full mix, minimal song.ini',
             'runtime_verified':False}

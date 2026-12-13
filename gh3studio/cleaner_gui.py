@@ -9,6 +9,7 @@ from .model import ChartError
 from .song_identity import FIELDS
 from .appearance import primary
 from .scan_diagnostics import ScanDiagnostics
+from .gh3_profile import high_note_count_root, over_limit_gems
 
 
 # Errors and planned repairs are both needed: unchecking a previously
@@ -73,10 +74,9 @@ class CleanerPanel(QWidget):
         self.odd_meter_cleanup.setToolTip('Opt in to replace otherwise unsupported meters such as 7/8 with 4/4. Note ticks and BPM are preserved, but bar grouping and meter-dependent gameplay may change.')
         self.odd_meter_cleanup.toggled.connect(self.settings_changed)
         content.addWidget(self.odd_meter_cleanup)
-        self.dense_cleanup=QCheckBox('Allow reviewed high-note-count Wii test conversion')
-        self.dense_cleanup.setToolTip('Opt in to lower over-3500-gem difficulties to 3400 for a separate test. This alters gameplay note patterns; original files stay unchanged.')
-        self.dense_cleanup.toggled.connect(self.settings_changed)
-        content.addWidget(self.dense_cleanup)
+        density_notice=QLabel('Over 3,500 fret gems: preserve notes and export to a separate High Note Count Tests folder.')
+        density_notice.setWordWrap(True)
+        content.addWidget(density_notice)
         self.open_note_mode=QComboBox()
         from .editing import OPEN_NOTE_CHOICES
         for label,value in OPEN_NOTE_CHOICES:
@@ -107,7 +107,7 @@ class CleanerPanel(QWidget):
         # Text boxes would swallow a dropped folder as typed text (hiding every row or
         # replacing the output path); let the drop reach the window, which scans it.
         self.search.setAcceptDrops(False);self.search.textChanged.connect(self.filter_rows);row.addWidget(self.search,1)
-        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates','Time signature tests']);self.filter.currentIndexChanged.connect(self.filter_rows);row.addWidget(self.filter)
+        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates','Time signature tests','High note count tests']);self.filter.currentIndexChanged.connect(self.filter_rows);row.addWidget(self.filter)
         self.select_all=QPushButton('Select all');self.select_all.clicked.connect(lambda:self.set_checked(True));row.addWidget(self.select_all)
         self.select_ready=QPushButton('Ready only');self.select_ready.clicked.connect(lambda:self.set_checked(True,ready_only=True));row.addWidget(self.select_ready)
         self.select_none=QPushButton('Clear');self.select_none.clicked.connect(lambda:self.set_checked(False));row.addWidget(self.select_none)
@@ -172,7 +172,7 @@ class CleanerPanel(QWidget):
     def inspection_options(self):
         options=dict(strip_guitar_sysex=self.sysex_cleanup.isChecked(),
                      neutralize_odd_meters=self.odd_meter_cleanup.isChecked(),
-                     reduce_dense=self.dense_cleanup.isChecked(),keep_original_audio=self.keep_audio.isChecked(),
+                     reduce_dense=False,keep_original_audio=self.keep_audio.isChecked(),
                      open_note_mode=self.open_note_mode.currentData())
         if self.four_fret:
             options.update(medium_source=self.bulk_source.currentText(),preserve_sustains=self.bulk_sustains.isChecked())
@@ -395,7 +395,7 @@ class CleanerPanel(QWidget):
         for i,row in enumerate(self.rows):
             text=' '.join([row['path'],*row['metadata'].values()]).casefold()
             duplicate=bool(row.get('duplicate_of'))
-            visible=(not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate and not row.get('meter_test')) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate) or (mode==4 and bool(row.get('meter_test')) and not duplicate))
+            visible=(not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate and not row.get('meter_test')) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate) or (mode==4 and bool(row.get('meter_test')) and not duplicate) or (mode==5 and bool(row.get('high_note_count_test')) and not duplicate))
             self.table.setRowHidden(i,not visible)
         if self.table.currentRow()>=0 and self.table.isRowHidden(self.table.currentRow()):
             self.table.clearSelection();self.table.setCurrentCell(-1,-1)
@@ -407,7 +407,8 @@ class CleanerPanel(QWidget):
         blocked=sum(bool(r['errors']) and not r.get('duplicate_of') and not r.get('meter_test') for r in self.rows)
         meter_count=sum(bool(r.get('meter_test')) and not r.get('duplicate_of') for r in self.rows)
         duplicates=sum(bool(r.get('duplicate_of')) for r in self.rows)
-        self.selection_summary.setText(f'{checked} checked of {len(self.rows)} • {blocked} blocked / need help'+(f' • {duplicates} duplicates' if duplicates else '')+(f' • {meter_count} set aside for meter tests' if meter_count else '')+' • Selection applies to the whole queue')
+        high_count=sum(bool(r.get('high_note_count_test')) and not r.get('duplicate_of') for r in self.rows)
+        self.selection_summary.setText(f'{checked} checked of {len(self.rows)} • {blocked} blocked / need help'+(f' • {duplicates} duplicates' if duplicates else '')+(f' • {meter_count} set aside for meter tests' if meter_count else '')+(f' • {high_count} separate high-note-count tests' if high_count else '')+' • Selection applies to the whole queue')
         self.meter_test_button.setVisible(any(r.get('meter_test') and not r.get('duplicate_of') for r in self.rows))
         self.export_button.setText(f'Start cleaning · {checked} '+('song' if checked==1 else 'songs') if checked else 'Start cleaning')
         if self.four_fret:self.export_button.setText(f'Prepare && export · {checked} songs')
@@ -682,7 +683,7 @@ class CleanerPanel(QWidget):
         duplicate=row.get('duplicate_of')
         status=('Duplicate · skipped ('+duplicate['reason']+' as '+duplicate['path']+')' if duplicate else
                 'Set aside for time-signature testing' if row.get('meter_test') else
-                'BLOCKED: '+'; '.join(row['errors']) if row['errors'] else ('Ready · '+str(len(row['changes']))+' repairs' if row['changes'] else 'Ready · no note repairs'))
+                'BLOCKED: '+'; '.join(row['errors']) if row['errors'] else 'Ready · separate high-note-count test' if row.get('high_note_count_test') else ('Ready · '+str(len(row['changes']))+' repairs' if row['changes'] else 'Ready · no note repairs'))
         return [row['metadata'].get('Name','') or fallback,row['metadata'].get('Artist','') or '(missing)',status,row['path']]
     def set_row_cells(self,index,row,check_state):
         """Fill one table row in place, creating its items only the first time."""
@@ -985,12 +986,20 @@ class CleanerPanel(QWidget):
             return next((r for r in roots if source==r or source.is_relative_to(r)),roots[0])
         batches=[(root,plan[root],[r for r in selected if root_of(r)==root],[r for r in skipped if root_of(r)==root]) for root in roots]
         batches=[b for b in batches if b[2] or b[3]]
+        test_plan={}
+        if any(r.get('high_note_count_test') or (r.get('song') and over_limit_gems(r['song'])) for r in selected if not r['errors']):
+            try:
+                test_base=high_note_count_root(path)
+                if not self.output_is_safe(test_base):raise ChartError('Choose a safe separate high-note-count output folder')
+                test_plan=self.output_plan(test_base)
+            except (ChartError,ValueError) as exc:
+                self.status.setText(str(exc));return
         def work(cancel):
             results=[];done_before=0;total=len(selected)
             for root,dest,rows,skipped_rows in batches:
                 if cancel():break
                 emit=lambda done,count,name,offset=done_before:self.owner.worker.progress.emit(offset+done,total,name)
-                results+=export_cleaned(rows,dest,root,cancel,emit,skipped=skipped_rows,keep_original_audio=keep_audio)
+                results+=export_cleaned(rows,dest,root,cancel,emit,skipped=skipped_rows,keep_original_audio=keep_audio,high_note_count_destination=test_plan.get(root))
                 done_before+=len(rows)
             return results
         self.owner.goal='orange' if self.four_fret else 'clean';self.steps.set_step(2)
@@ -1000,9 +1009,10 @@ class CleanerPanel(QWidget):
             done=[r for r in results if r['status']!='skipped']
             self.status.setText(f'Export finished: {sum(r["status"]=="exported" for r in results)} exported, {sum(r["status"]=="failed" for r in results)} failed'
                                 +(f', {len(skipped)} skipped' if skipped else '')+f'; {len(selected)-len(done)} unprocessed. Open results & logs for details.')
-            lines=['OUTPUT: '+str(path)]+['LOG: '+str(dest/'cleanup.log') for _,dest,_,_ in batches]+['']
+            lines=['OUTPUT: '+str(path)]+(['HIGH NOTE COUNT TEST OUTPUT: '+str(test_base)] if test_plan else [])+['LOG: '+str(dest/'cleanup.log') for _,dest,_,_ in batches]+['']
             for result in results:
                 lines.append({'exported':'EXPORTED: ','skipped':'SKIPPED: '}.get(result['status'],'NEEDS HELP: ')+result['source'])
+                if result.get('high_note_count_test'):lines.append('EXPERIMENTAL HIGH NOTE COUNT — TEST INDIVIDUALLY')
                 lines.append(result.get('folder',result.get('error','')))
                 if result.get('audio_recovered'):lines.append('Audio recovered automatically with FFmpeg; see validation.json for checks.')
                 lines.append('')
@@ -1011,7 +1021,7 @@ class CleanerPanel(QWidget):
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.open_note_mode,self.sysex_cleanup,self.odd_meter_cleanup,self.dense_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.open_note_mode,self.sysex_cleanup,self.odd_meter_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
         self.update_settings_gate()
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)

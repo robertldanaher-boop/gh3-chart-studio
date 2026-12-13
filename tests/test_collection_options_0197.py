@@ -64,7 +64,7 @@ def test_meter_toggle_inspects_only_affected_and_restores_blocker(app,tmp_path,m
         return real(path,*args,**kwargs)
     monkeypatch.setattr(cleaner_gui,'inspect_chart',inspect)
     panel.sysex_cleanup.setChecked(True)
-    panel.dense_cleanup.setChecked(True)
+    assert not hasattr(panel,'dense_cleanup')  # automatic thinning is no longer offered in the GUI
     assert calls==[] and not w.busy()
     panel.odd_meter_cleanup.setChecked(True)
     assert calls==[] and not w.busy() and not panel.export_button.isEnabled()

@@ -1,6 +1,8 @@
-# GH3 Chart Studio 0.19.7.dev12 (review branch) — Wii chart workshop
+# GH3 Chart Studio 0.19.7.dev13 (review branch) — Wii chart workshop
 
 **Manual gameplay QA environment:** [VMware / Windows 7 / TheGHOST / Windows 11 / Dolphin and original Wii guitar setup](docs/QA_TEST_ENVIRONMENT.md).
+
+**High-note-count test policy:** Above 3,500 fret gems in any guitar difficulty, preserve notes except ordinary compatibility corrections, and route to a separate sibling ` - High Note Count Tests` export tree for individual Wii testing. No automatic thinning. Other compatibility gates remain active.
 
 **Collection workflow candidate:** Change settings freely, then click Apply settings & update review. Workspace switches load identities without starting processing. Windows CI pending.
 
