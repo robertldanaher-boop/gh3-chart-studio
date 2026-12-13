@@ -844,16 +844,16 @@ class CleanerPanel(QWidget):
         """Replace specific queue rows after a recheck without rebuilding the queue.
 
         `updates` is [(index, new_row)]. Only those table rows change. Check marks
-        follow the same rule as a full render: a blocked song is unchecked, a song
-        keeps its mark if its source path is unchanged, and a different source
-        starts checked. The current song, scroll position and filters are kept.
+        keep the user's choice for an unchanged source, including repairable errors.
+        Rows formerly excluded by the tool (duplicate or meter test) rejoin the
+        queue when eligible; a different source starts checked. The current song, scroll position and filters are kept.
         """
         current=self.table.currentRow()
         self.table.blockSignals(True)
         updated=set()
         for index,row in updates:
             old=self.rows[index];check=self.table.item(index,0)
-            keep=check.checkState() if check is not None and old['path']==row['path'] and not old.get('duplicate_of') else Qt.Checked
+            keep=check.checkState() if check is not None and old['path']==row['path'] and not old.get('duplicate_of') and not old.get('meter_test') else Qt.Checked
             if old.get('source_root') and not row.get('source_root'):row['source_root']=old['source_root']
             self.rows[index]=row;updated.add(index)
             self.set_row_cells(index,row,keep)

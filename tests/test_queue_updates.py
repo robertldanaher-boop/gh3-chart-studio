@@ -64,6 +64,7 @@ def test_compatibility_refresh_keeps_selection_and_untouched_rows(app, tmp_path)
     paths = [Path(r['path']).parent.name for r in panel.rows]
     blocked, last = paths.index('b song'), paths.index('c song')
     assert panel.rows[blocked]['errors'] and panel.table.item(blocked, 0).checkState() == Qt.Unchecked
+    panel.table.item(last,0).setCheckState(Qt.Unchecked)  # intentional exclusion
     panel.table.setCurrentCell(last, 1)
     untouched = [panel.table.item(i, c) for i in range(len(paths)) if i != blocked for c in range(5)]
 
@@ -77,6 +78,7 @@ def test_compatibility_refresh_keeps_selection_and_untouched_rows(app, tmp_path)
 
     assert not panel.rows[blocked]['errors'], panel.rows[blocked]['errors']
     assert panel.table.item(blocked, 0).checkState() == Qt.Checked           # newly ready -> offered
+    assert panel.table.item(last,0).checkState()==Qt.Unchecked  # manual exclusion survives
     assert panel.table.currentRow() == last                                  # was reset to row 0 before
     assert untouched == [panel.table.item(i, c) for i in range(len(paths)) if i != blocked for c in range(5)]
     assert 'without rescanning' in panel.status.text()

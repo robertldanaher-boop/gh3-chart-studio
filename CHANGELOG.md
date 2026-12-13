@@ -1,5 +1,7 @@
 # v0.19.7.dev14 — Stage 1 workflow and metadata consolidation
 
+**CI follow-up:** run 49156843342 had 546 passed and 1 failed. The remaining regression was that a formerly set-aside meter-test row remained unchecked after repair. Restore selection when a tool-excluded meter-test row becomes eligible, while retaining intentional user exclusions. Regression additionally verifies an unrelated manually unchecked row stays unchecked. New Windows CI required before packaging.
+
 **Validation follow-up:** Windows run 49144790413: 543 passed, 4 failed. Fixed source context controls interfering with metadata dialog field discovery; classified unresolved meter messages explicitly; updated legacy queue assertions for the new selected-for-repair policy and explicitly disabled default meter repair in the manual-mode regression. Export-blocking and untouched-row assertions retained. New CI pending.
 
 **Automatic meter policy (dev14 follow-up):** Collection cleanup now defaults to exact /4 equivalents or a 4/4 fallback for valid non-equivalent meters. Both collection views share this setting. Disable it to retain the existing experimental A/B workflow. Right-click review shows recorded meter changes; no manual per-marker editor. BPM and note ticks are untouched by the meter rewrite itself; gameplay effects remain unverified. Low-level API defaults remain strict for explicit experiments. Windows CI pending.
