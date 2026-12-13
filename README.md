@@ -1,4 +1,4 @@
-# GH3 Chart Studio 0.19.7.dev14 (review branch) — Wii chart workshop
+# GH3 Chart Studio 0.19.7.dev15 (review branch) — Wii chart workshop
 
 **Manual gameplay QA environment:** [VMware / Windows 7 / TheGHOST / Windows 11 / Dolphin and original Wii guitar setup](docs/QA_TEST_ENVIRONMENT.md).
 

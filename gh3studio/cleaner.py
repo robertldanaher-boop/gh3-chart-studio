@@ -197,6 +197,14 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             if metadata is None:
                 row['metadata'],identity_changes,identity_warnings=reconcile_folder_identity(row['metadata'],path.parent.name)
                 row['changes']+=identity_changes;row['warnings']+=identity_warnings
+                from .metadata_intelligence import local_suggestion
+                suggestion=local_suggestion(row)
+                if suggestion:
+                    for field in ('Artist','Name'):
+                        old=row['metadata'].get(field,'');new=suggestion[field]
+                        if old!=new:
+                            row['metadata'][field]=new
+                            row['changes'].append({'action':'repair metadata from local evidence','song_info':True,'field':field,'from':old,'to':new,'reason':suggestion['method']})
             if prefix_changes:
                 row['changes']+=prefix_changes
                 row['warnings'].append('Removed track-number prefix: '+'; '.join(str(c['field'])+': '+repr(c['from'])+' -> '+repr(c['to']) for c in prefix_changes))

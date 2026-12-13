@@ -1,3 +1,12 @@
+# v0.19.7.dev15 — Metadata intelligence first increment
+
+- Offline evidence-based missing-field repair from explicit folder/filename pairs when one existing field proves orientation; reversed pair repair from matching embedded audio tags. No guesses from ambiguous text.
+- Local SQLite audit ledger records unresolved identities, local fixes, online suggestions and human approvals; CSV export; content-keyed reuse available during the identification pass.
+- Optional cancellable MusicBrainz lookup, exact pair matching only, throttled requests, 30-day successful-result cache, no audio or paths sent. Network errors stop lookup without invalidating chart review. Online results remain suggestions requiring explicit Apply. No statistical confidence claims.
+- Metadata review includes proposed values and evidence tooltip. Source files unchanged. Existing manual overrides protected.
+- Not yet implemented: automatic online acceptance, audio fingerprinting, richer candidate discovery for titles without artist evidence, undo/rejection management, complete workflow consolidation and independent difficulty options.
+- Dev14 Windows CI 49161919373 passed. Dev15 requires full Windows validation; no merge/tag/release.
+
 # v0.19.7.dev14 — Stage 1 workflow and metadata consolidation
 
 **CI follow-up:** run 49156843342 had 546 passed and 1 failed. The remaining regression was that a formerly set-aside meter-test row remained unchecked after repair. Restore selection when a tool-excluded meter-test row becomes eligible, while retaining intentional user exclusions. Regression additionally verifies an unrelated manually unchecked row stays unchecked. New Windows CI required before packaging.

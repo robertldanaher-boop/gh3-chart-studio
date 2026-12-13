@@ -156,7 +156,9 @@ class CleanerPanel(QWidget):
         self.metadata_review_rows=[]
         self.metadata_apply=QPushButton('Apply metadata corrections')
         self.metadata_apply.clicked.connect(self.apply_metadata_review)
-        content.addWidget(self.metadata_apply)
+        metadata_actions=QHBoxLayout();content.addLayout(metadata_actions);metadata_actions.addWidget(self.metadata_apply)
+        self.metadata_lookup=QPushButton('Identify metadata online…');self.metadata_lookup.clicked.connect(self.identify_metadata);metadata_actions.addWidget(self.metadata_lookup)
+        self.metadata_ledger=QPushButton('Export metadata ledger…');self.metadata_ledger.clicked.connect(self.export_metadata_ledger);metadata_actions.addWidget(self.metadata_ledger)
         self.results=QTextEdit();self.results.setReadOnly(True);self.results.setPlainText('Your cleanup results and log location will appear here.');self.detail_tabs.addTab(self.results,'Results')
         split.setSizes([640,330]);split.setStretchFactor(0,2);split.setStretchFactor(1,1)
         row=QHBoxLayout();content.addLayout(row)
@@ -277,14 +279,54 @@ class CleanerPanel(QWidget):
         elif category==3:self.choose_audio()
         elif category==1:self.sysex_cleanup.setChecked(True)
         elif category==2:self.review_meter_details(index)
+    def export_metadata_ledger(self):
+        from .metadata_intelligence import Ledger
+        path,_=QFileDialog.getSaveFileName(self,'Save metadata correction ledger','GH3_metadata_ledger.csv','CSV (*.csv)')
+        if not path:return
+        try:
+            Ledger().export_csv(path);self.status.setText('Metadata ledger saved: '+path)
+        except Exception as exc:self.status.setText('Could not export metadata ledger: '+str(exc))
+    def identify_metadata(self):
+        if self.owner.busy() or not self.require_applied_settings():return
+        from .metadata_intelligence import Ledger,MusicBrainz,identify,candidates
+        from PySide6.QtWidgets import QMessageBox
+        targets=[(i,r) for i,r in enumerate(self.rows) if not r.get('duplicate_of') and not r.get('manual_metadata') and (issue_category(r)[0]==0 or candidates(r))]
+        # Restrict online searches to unresolved metadata and plausible reversed pairs.
+        from .metadata_intelligence import identity_key,source_pairs
+        targets=[(i,r) for i,r in targets if issue_category(r)[0]==0 or any(identity_key(*pair)==identity_key(r['metadata'].get('Name'),r['metadata'].get('Artist')) for _,pair in source_pairs(r))]
+        if not targets:self.status.setText('No unresolved or suspicious metadata to identify.');return
+        if QMessageBox.question(self,'Online metadata identification',f'Look up {len(targets)} unresolved or suspicious song identities in MusicBrainz? Only candidate artist/title text is sent. No audio or source paths are uploaded. Suggestions require review.')!=QMessageBox.Yes:return
+        ledger=Ledger();client=MusicBrainz(ledger)
+        def work(cancel):
+            results=[];failures=0
+            for i,row in targets:
+                if cancel():break
+                try:
+                    suggestion=identify(row,ledger,client,cancel)
+                except (OSError,ValueError):
+                    failures+=1;break  # stop on network/service error, retain completed work
+                if suggestion:
+                    ledger.record(row,suggestion,'suggested')
+                    results.append((i,suggestion))
+                else:ledger.record(row,{},'unresolved')
+                if self.owner.worker:self.owner.worker.progress.emit(len(results)+failures,len(targets),Path(row['path']).parent.name)
+            return results,failures
+        def ready(result):
+            results,failures=result
+            self.metadata_suggestions=dict(results)
+            self.render_metadata_review()
+            self.detail_tabs.setCurrentWidget(self.metadata_review)
+            self.status.setText(f'{len(results)} metadata suggestions ready. Review the editable values and Apply metadata corrections.'+(' Online lookup stopped on a service error; completed results retained.' if failures else ''))
+        self.owner.run_job('Identifying song metadata…',work,ready,True)
     def render_metadata_review(self):
-        self.metadata_review_rows=[i for i,r in enumerate(self.rows) if issue_category(r)[0]==0]
+        self.metadata_review_rows=[i for i,r in enumerate(self.rows) if issue_category(r)[0]==0 or i in getattr(self,'metadata_suggestions',{})]
         table=self.metadata_review
         table.setRowCount(len(self.metadata_review_rows))
         for line,i in enumerate(self.metadata_review_rows):
             row=self.rows[i];path=Path(row['path'])
-            for col,value in enumerate((path.parent.name,path.name,row['metadata'].get('Name',''),row['metadata'].get('Artist',''))):
-                item=QTableWidgetItem(value);item.setToolTip(str(path))
+            suggestion=getattr(self,'metadata_suggestions',{}).get(i,{})
+            for col,value in enumerate((path.parent.name,path.name,suggestion.get('Name',row['metadata'].get('Name','')),suggestion.get('Artist',row['metadata'].get('Artist','')))):
+                item=QTableWidgetItem(value);item.setToolTip(str(path)+('\nSuggested: '+suggestion['method'] if suggestion and col>=2 else ''))
                 if col<2:item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 table.setItem(line,col,item)
         self.detail_tabs.setTabText(self.detail_tabs.indexOf(table),f'Metadata review ({len(self.metadata_review_rows)})')
@@ -298,10 +340,17 @@ class CleanerPanel(QWidget):
             if metadata!=row['metadata']:
                 targets.append((i,dict(row,metadata=metadata,manual_metadata=True)))
         if not targets:return
+        originals={i:self.rows[i] for i,_ in targets}
         def complete():
+            from .metadata_intelligence import Ledger,usable
+            ledger=Ledger()
             for i,old in targets:
                 if self.rows[i].get('manual_metadata'):
+                    proposal=dict(self.rows[i]['metadata'],method='user approved metadata review')
+                    if all(usable(proposal.get(k)) for k in ('Name','Artist')):ledger.record(originals[i],proposal,'human approved')
+                    getattr(self,'metadata_suggestions',{}).pop(i,None)
                     self.share_manual_correction(old['path'],self.rows[i],{'metadata'})
+            self.render_metadata_review()
         self.reinspect(targets,'Applying metadata corrections to selected songs…',
             'Updated {updated} metadata reviews; {remaining} still need attention.',
             fresh=True,atomic_compatibility=True,on_complete=complete)
@@ -335,7 +384,7 @@ class CleanerPanel(QWidget):
                                    'Check the approval above when you are ready to export.' if self.rows else
                                    'Choose a collection to review before approving.')
         self.export_button.setEnabled(not busy and bool(self.rows) and not pending)
-        for widget in (self.metadata_button,self.metadata_apply,self.metadata_review,self.audio_button,self.chart_button,
+        for widget in (self.metadata_button,self.metadata_apply,self.metadata_lookup,self.metadata_ledger,self.metadata_review,self.audio_button,self.chart_button,
                        self.test_export_button,self.meter_test_button,self.skip_button):
             widget.setEnabled(not busy and not pending)
         if pending:self.sync_button.setEnabled(False)
@@ -581,7 +630,7 @@ class CleanerPanel(QWidget):
         # No worker, source parsing, or folder search occurs on a tab switch.
         self.roots=roots;self.root=roots[0];self._adopted_pending=True
         self._applied_options=None;self.last_output=None
-        self.rows=[]
+        self.rows=[];self.metadata_suggestions={}
         for old in other.rows:
             row={k:old[k] for k in ('path','audio','source_root','source_snapshot','manual_audio','manual_metadata','sync_review') if k in old}
             row.update(metadata=dict(old['metadata']),hashes=dict(old.get('hashes',{})),
@@ -615,7 +664,7 @@ class CleanerPanel(QWidget):
         self.roots=roots;self.root=roots[0];self.scan_metrics={}
         self.source_label.setText(self.root.name or str(self.root) if len(roots)==1 else f'{len(roots)} sources: '+', '.join(r.name or str(r) for r in roots))
         self.source_label.setToolTip('\n'.join(str(r) for r in roots))
-        self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.render()
+        self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.metadata_suggestions={};self.render()
         self._adopted_pending=False;self._shared_corrections.clear();self._applied_options=self.inspection_options()
         options=dict(self._applied_options,capture_source=True);metrics=self.scan_metrics
         from .scan_checkpoints import ScanCheckpoints
@@ -769,8 +818,17 @@ class CleanerPanel(QWidget):
         # finishes. Never persist converted chart objects or manual overrides.
         if hasattr(self.fingerprint_cache,'flush'):
             self.fingerprint_cache.flush()
+        from .metadata_intelligence import Ledger
+        ledger=Ledger()
+        for row in rows:
+            if issue_category(row)[0]==0:ledger.record(row,{},'unresolved')
+            for change in row['changes']:
+                if change.get('action')=='repair metadata from local evidence':
+                    before=dict(row['metadata']);before[change['field']]=change['from']
+                    ledger.record(dict(row,metadata=before),dict(row['metadata'],method=change['reason']),'automatic local correction')
         mark_duplicates(rows);duplicates=sum(1 for r in rows if r.get('duplicate_of'))
         problems=self.scan_metrics.get('scan_problems',0)
+        self.metadata_suggestions={}
         self.rows=rows;self.render();self.steps.set_step(1);self.update_settings_gate()
         self.retry_scan.setVisible(bool(problems or self.scan_metrics.get('cancelled')))
         if problems:self.owner.log_line(f'COLLECTION REVIEW: {problems} song folders failed inspection; Resume / Retry Failed Songs is available.')
@@ -960,6 +1018,11 @@ class CleanerPanel(QWidget):
         def ready(value):
             value.update({k:True for k,v in manual.items() if v})
             self.update_rows([(index,value)]);self.table.selectRow(index);self.show_details()
+            if 'metadata' in changed:
+                from .metadata_intelligence import Ledger,usable
+                proposal=dict(value['metadata'],method='user edited song details')
+                if all(usable(proposal.get(k)) for k in ('Name','Artist')):Ledger().record(row,proposal,'human approved')
+                getattr(self,'metadata_suggestions',{}).pop(index,None);self.render_metadata_review()
             if changed:self.share_manual_correction(old_path,value,changed)
             self.status.setText('Edits retained in this review. '+('Chart still needs correction: '+ '; '.join(value['errors']) if value['errors'] else 'Ready for review and export.')+' Export writes these edits to a new folder; originals stay unchanged.')
         options=self.inspection_options()
@@ -1157,7 +1220,7 @@ class CleanerPanel(QWidget):
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.open_note_mode,self.sysex_cleanup,self.odd_meter_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.metadata_apply,self.metadata_review,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.open_note_mode,self.sysex_cleanup,self.odd_meter_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.metadata_apply,self.metadata_lookup,self.metadata_ledger,self.metadata_review,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
         self.update_settings_gate()
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)
