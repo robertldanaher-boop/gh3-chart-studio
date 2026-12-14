@@ -99,3 +99,17 @@ def _dispose_closed_qt_windows():
     app.processEvents()
     gc.collect()
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def pytest_configure(config):
+    config.addinivalue_line('markers','real_export_prompt: show the real "Export to this folder?" prompt instead of accepting it')
+
+
+@pytest.fixture(autouse=True)
+def _accept_suggested_export_folder(request, monkeypatch):
+    """Since 0.19.7.dev18 every export asks where to save first (a modal prompt).
+    Tests accept the suggested folder unless marked real_export_prompt."""
+    module = sys.modules.get('gh3studio.cleaner_gui')
+    if module is not None and request.node.get_closest_marker('real_export_prompt') is None:
+        monkeypatch.setattr(module.CleanerPanel, 'confirm_export_destination', lambda self, output, rows: output)
+    yield

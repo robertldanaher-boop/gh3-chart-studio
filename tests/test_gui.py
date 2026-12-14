@@ -546,6 +546,7 @@ def test_cleaner_bulk_selection_and_visible_start(tmp_path,app,monkeypatch):
     assert panel.export_button.visibleRegion().boundingRect().height()>0
     assert not panel.open_output.isEnabled()
     panel.approve.setChecked(True)
+    # 0.19.7.dev18: Start asks "Export to this folder?" (accepted by conftest); the folder picker opens only on request.
     def unexpected_picker(*args,**kwargs):raise AssertionError('Start must not open a folder picker')
     monkeypatch.setattr(QFileDialog,'getExistingDirectory',unexpected_picker)
     panel.export_button.click();wait(w)

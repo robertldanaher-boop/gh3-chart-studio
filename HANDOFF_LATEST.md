@@ -1,3 +1,11 @@
+# v0.19.7.dev18 — Ready only means no special handling; export always asks where
+
+- **Ready only** now checks only songs that export with routine cleanup. It leaves out songs needing a fix, duplicates, time-signature and high-note-count tests, SysEx removal, time-signature conversion and open-note replacement (`cleaner_gui.special_handling`). The status line counts what was left out and why.
+- **Every export asks where to save** ("Export to this folder?"): the suggested folder, Export here / Choose another folder… / Cancel. It says how many checked songs were exported there before; their exported copies are replaced (same-song folders matched by `validation.json`, unchanged behavior), other folders are left alone, originals never change. A folder inside the sources is refused. Also applies to "Skip N and export M". Tests accept the prompt via a conftest fixture unless marked `real_export_prompt`.
+- **Approval checkbox** is clickable whenever a review exists. If it cannot be accepted (option changed and not applied, job running), it unchecks itself and the status line says why, instead of silently ignoring clicks while disabled.
+- Reported by Bob Dec 14: approval box "wouldn't do anything", Start cleaning ran without asking for a folder. His cleanup.log was not yet available to confirm what ran.
+- Active agent: Claude (dev18). Windows CI and public download verification required before link delivery.
+
 # v0.19.7.dev17 — Game-style preview and slow timing review
 
 - Shared perspective highway for playback and synchronization review; existing horizontal precision chart editor unchanged. Media clock drives note positions at all speeds. 25/50/75/100% playback, first-note pre-roll seek, ±10 ms seek, 1 ms shift increment. No source files modified. Qt backend playback quality and game similarity require user testing.

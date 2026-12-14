@@ -44,6 +44,33 @@ def issue_category(row):
     return (7,'Ready')
 
 
+SPECIAL_ACTIONS={
+    'remove unsupported guitar MIDI SysEx':'MIDI SysEx removed',
+    'neutralize unsupported meter to 4/4':'time signature converted',
+    'experimental meter conversion':'time signature converted',
+    'recompute meter-dependent HOPO intent':'time signature converted',
+    'reduce high-density GH3 Wii track':'notes reduced for the Wii limit',
+}
+
+
+def special_handling(row):
+    """Why a song needs special handling or a test before a normal export, or ''.
+
+    "Ready only" checks just the songs where this is empty: they export with
+    routine cleanup alone. Everything else needs a fix, a decision or an
+    in-game test first.
+    """
+    if row.get('duplicate_of'):return 'duplicate'
+    if row.get('meter_test'):return 'time-signature test'
+    if row.get('errors') or row.get('song') is None:return 'needs action'
+    if row.get('high_note_count_test'):return 'high note count test'
+    if row.get('open_note_count'):return 'open notes replaced'
+    for change in row.get('changes',[]):
+        reason=SPECIAL_ACTIONS.get(change.get('action'))
+        if reason:return reason
+    return ''
+
+
 class CleanerPanel(QWidget):
     def __init__(self,owner,four_fret=False):
         super().__init__();self.four_fret=four_fret;self.owner=owner;self.rows=[];self.root=None;self.last_output=None;self.song_info_rows=[];self.scan_metrics={}
@@ -125,6 +152,8 @@ class CleanerPanel(QWidget):
         self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates','Time signature tests','High note count tests','Metadata required','SysEx review','Audio required']);self.filter.currentIndexChanged.connect(self.filter_rows);row.addWidget(self.filter)
         self.select_all=QPushButton('Select all');self.select_all.clicked.connect(lambda:self.set_checked(True));row.addWidget(self.select_all)
         self.select_ready=QPushButton('Ready only');self.select_ready.clicked.connect(lambda:self.set_checked(True,ready_only=True));row.addWidget(self.select_ready)
+        self.select_ready.setToolTip('Check only songs that export with routine cleanup. Leaves out songs that need a fix, duplicates, and songs '
+                                     'with special handling (time-signature or high-note-count tests, SysEx removal, open-note replacement).')
         self.select_none=QPushButton('Clear');self.select_none.clicked.connect(lambda:self.set_checked(False));row.addWidget(self.select_none)
         self.selection_summary=QLabel();self.selection_summary.setObjectName('muted');self.selection_summary.setWordWrap(True);content.addWidget(self.selection_summary)
         split=QSplitter(Qt.Horizontal);split.setMinimumHeight(220);split.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);content.addWidget(split,1)
@@ -375,7 +404,9 @@ class CleanerPanel(QWidget):
         self.apply_pending_button.setEnabled(not busy and pending)
         # The review approval is separate from the settings action. Never accept
         # stale review results, but always restore the actual control after a job.
-        enabled=not busy and bool(self.rows) and not pending
+        # Clickable whenever there is a review: a check that cannot be accepted is
+        # undone with the reason in the status line (a disabled box just ignored clicks).
+        enabled=not busy and bool(self.rows)
         self.approve.setEnabled(enabled)
         self.approve.setToolTip('Apply pending settings first.' if pending else
                                 'Approve the reviewed cleanup or conversion for export.')
@@ -392,8 +423,12 @@ class CleanerPanel(QWidget):
     def approval_changed(self,checked):
         if not checked:return
         if self.owner.busy() or self.settings_pending() or not self.rows:
-            self.approve.setChecked(False)
+            self.approve.blockSignals(True);self.approve.setChecked(False);self.approve.blockSignals(False)
             self.update_settings_gate()
+            self.status.setText('Cannot approve yet: '+(
+                'wait for the current job to finish.' if self.owner.busy() else
+                'scan a folder first.' if not self.rows else
+                'an option changed since this review. Click "Apply pending settings" to update the review, then approve.'))
             return
         self.status.setText('Review approved. Use the export button to continue; no scan started.')
 
@@ -596,8 +631,19 @@ class CleanerPanel(QWidget):
     def set_checked(self,checked,ready_only=False):
         if self.owner.busy():return
         self.table.blockSignals(True)
-        for i,row in enumerate(self.rows):self.table.item(i,0).setCheckState(Qt.Checked if checked and not row.get('meter_test') and not row.get('duplicate_of') and (not ready_only or not row['errors']) else Qt.Unchecked)
+        left_out={}
+        for i,row in enumerate(self.rows):
+            reason=special_handling(row) if ready_only else ''
+            if ready_only and reason:left_out[reason]=left_out.get(reason,0)+1
+            use=checked and not row.get('meter_test') and not row.get('duplicate_of') and not reason
+            self.table.item(i,0).setCheckState(Qt.Checked if use else Qt.Unchecked)
         self.table.blockSignals(False);self.approve.setChecked(False);self.selection_changed()
+        if ready_only:
+            picked=sum(self.table.item(i,0).checkState()==Qt.Checked for i in range(len(self.rows)))
+            self.status.setText(f'Checked {picked} songs that need no special handling.'
+                                +(' Left out: '+', '.join(f'{n} {why}' for why,n in sorted(left_out.items(),key=lambda x:-x[1]))+'.' if left_out else '')
+                                +' Approve the reviewed changes, then export.')
+            return
         self.status.setText('Selection updated. Blocked songs cannot export; their reasons will be recorded in the results. Review changes, approve the reviewed changes, then export.' if checked else 'Selection cleared.')
     def default_export_destination(self):
         """One collection folder per selected source; never merge separate packs."""
@@ -1096,7 +1142,52 @@ class CleanerPanel(QWidget):
         blocked=[row for row in checked if row['errors'] or row['song'] is None]
         if blocked:
             self.show_blocked(blocked,len(checked)-len(blocked));return
-        self.export_to(Path(self.output_path.text().strip()))
+        output=self.confirm_export_destination(output,checked)
+        if output is not None:self.export_to(output)
+    def updated_exports(self,base,rows):
+        """Songs in rows that were exported to this output before (their folders are replaced)."""
+        from .song_identity import export_folder_path
+        plan=self.output_plan(base);roots=self.source_roots();found=[]
+        for row in rows:
+            if row.get('song') is None:continue
+            source=Path(row.get('source_root') or row['path']).resolve()
+            root=next((r for r in roots if source==r or source.is_relative_to(r)),roots[0] if roots else None)
+            dest=plan.get(root,Path(base))
+            try:folder=export_folder_path(dest,row['song'].metadata,row['path'])
+            except OSError:continue
+            if folder.exists():found.append(folder)
+        return found
+    def confirm_export_destination(self,output,rows):
+        """Ask where to export before every export; returns the chosen folder or None.
+
+        The suggested folder is shown with what will happen there: songs exported
+        there before get their folders replaced with the new version; everything
+        else in it is left alone. Original song folders are never written.
+        """
+        from PySide6.QtWidgets import QMessageBox,QFileDialog
+        while True:
+            again=self.updated_exports(output,rows)
+            box=QMessageBox(self);box.setIcon(QMessageBox.Question);box.setWindowTitle('Export to this folder?')
+            box.setText(f'Export {len(rows)} '+('song' if len(rows)==1 else 'songs')+' to:\n'+str(output))
+            box.setInformativeText(
+                (f'{len(again)} of these songs were exported to this folder before. Their exported copies will be replaced with the new version. '
+                 if again else 'New song folders will be created here. ')
+                +'Other folders here are left alone. Your original song folders are never changed.')
+            if again:box.setDetailedText('Replaced exported copies:\n'+'\n'.join(str(f) for f in again))
+            export=box.addButton('Export here',QMessageBox.AcceptRole)
+            other=box.addButton('Choose another folder…',QMessageBox.ActionRole)
+            box.addButton(QMessageBox.Cancel);box.setDefaultButton(export)
+            box.exec();clicked=box.clickedButton();box.deleteLater()
+            if clicked is export:return output
+            if clicked is not other:
+                self.status.setText('Export cancelled. Nothing was written.');return None
+            path=QFileDialog.getExistingDirectory(self,'Choose where cleaned song folders will be saved',str(output))
+            if not path:continue
+            chosen=Path(path).resolve()
+            if self.root and not self.output_is_safe(chosen):
+                QMessageBox.warning(self,'Choose another folder','That folder is inside your source song folders. Choose a folder outside them.')
+                continue
+            output=chosen;self.output_path.setText(str(chosen))
     def show_blocked(self,blocked,ready):
         """List checked songs that cannot export, with reasons, and offer to skip them."""
         lines=[f'{len(blocked)} checked '+('song cannot' if len(blocked)==1 else 'songs cannot')+' be exported as they are:','']
@@ -1116,7 +1207,10 @@ class CleanerPanel(QWidget):
     def skip_blocked_and_export(self):
         self.skip_button.hide()
         if self.owner.busy() or not self.output_path.text().strip():return
-        self.export_to(Path(self.output_path.text().strip()),skip_blocked=True)
+        ready=[row for i,row in enumerate(self.rows) if self.table.item(i,0).checkState()==Qt.Checked
+               and not row.get('meter_test') and not row.get('duplicate_of') and not row['errors'] and row['song'] is not None]
+        output=self.confirm_export_destination(Path(self.output_path.text().strip()).resolve(),ready)
+        if output is not None:self.export_to(output,skip_blocked=True)
     def export_time_signature_tests(self):
         from .cleaner import export_meter_tests
         if not self.require_applied_settings():return
