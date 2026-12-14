@@ -12,7 +12,7 @@ from fractions import Fraction
 from dataclasses import fields
 from .model import Song, Note, Phrase
 
-SCHEMA=9
+SCHEMA=10
 TYPES={'Song':Song,'Note':Note,'Phrase':Phrase}
 
 

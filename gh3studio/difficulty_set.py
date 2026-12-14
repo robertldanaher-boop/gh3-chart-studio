@@ -99,3 +99,23 @@ def check_complete_conversion(song):
         if not song.tracks.get(d):raise ChartError('Converted song has no '+d+' notes')
     if any(n.lane>=3 for n in song.tracks['Easy']):raise ChartError('Easy must use Green, Red and Yellow only')
     if any(n.lane>=4 for n in song.tracks['Medium']):raise ChartError('Medium must use four frets only')
+
+
+def fill_missing_tracks(song):
+    """Fill only empty slots, using the hardest originally playable track.
+    Never use a generated track as the source. Existing note lists are untouched.
+    Copy source phrases and markers so regular compatibility cleanup can restore
+    authored HOPO intent. Higher difficulties copied from lower ones are only
+    approximations; no invented timing or density.
+    """
+    source=next((d for d in ('Expert','Hard','Medium','Easy') if song.tracks.get(d)),None)
+    if source is None:raise ChartError('No supported playable guitar notes')
+    result=deepcopy(song);generated={}
+    for target,lanes in (('Easy',3),('Medium',4),('Hard',5),('Expert',5)):
+        if song.tracks.get(target):continue
+        notes,transfers=nearest_fret_track(song.tracks[source],lanes)
+        result.tracks[target]=notes
+        result.phrases[target]=deepcopy(song.phrases.get(source,[]))
+        result.modifiers[target]=deepcopy(song.modifiers.get(source,[]))
+        generated[target]={'source':source,'source_gems':len(song.tracks[source]),'generated_gems':len(notes),'remapped_gems':len(transfers),'distinct_onsets':len({n.tick for n in notes})}
+    return result,generated

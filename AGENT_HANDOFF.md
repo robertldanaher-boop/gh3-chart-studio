@@ -1,3 +1,9 @@
+# v0.19.7.dev16 — Preserve authored difficulties; fill missing only
+
+- Prepare Songs now fills missing/empty Easy, Medium, Hard and Expert from the hardest originally playable track (Expert > Hard > Medium > Easy), with 3/4/5 fret limits. No existing compatible difficulty is replaced. Normal compatibility cleanup still applies. Existing incompatible lower-lane notes are remapped without rebuilding the track. Clean Only retains its explicit no-generation scope; single-song explicit conversion remains available for later experiments.
+- Review and export records distinguish generated tracks from existing tracks and report source/counts. Generation is an approximation, not a guarantee of gameplay difficulty; no automatic density escalation. Checkpoint schema 10.
+- Dev15 public prerelease passed anonymous ZIP and installer download verification. Dev16 public distribution must pass full Windows CI and download checks before link delivery. No stable merge/release.
+
 **Distribution authorization:** Bob approved public development prereleases only. Windows workflow now publishes dev builds from the exact development branch after all tests, checks ZIP, publishes checksum manifest and anonymously downloads both assets to verify SHA256. Stable releases and main remain untouched. Do not provide asset URLs until verification step succeeds. Existing versions must not be overwritten.
 
 # v0.19.7.dev15 — Metadata intelligence first increment

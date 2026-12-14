@@ -59,9 +59,9 @@ class CleanerPanel(QWidget):
         from .workspace import StepStrip,heading
         outer=QVBoxLayout(self);outer.setContentsMargins(18,14,18,14);outer.setSpacing(8)
         self.workflow_heading=heading(
-            'PREPARE SONGS — Create challenging Medium + Easy' if four_fret
+            'PREPARE SONGS — Preserve and fill missing difficulties' if four_fret
             else 'CLEAN ONLY — Keep existing difficulties',
-            'Automatically rebuilds Medium from Expert/Hard, builds Easy and cleans all guitar difficulties. Changes only exported copies.' if four_fret
+            'Preserves existing difficulties and fills missing tracks from the hardest authored source. Changes only exported copies.' if four_fret
             else 'Cleans GH3 Wii compatibility without generating new Medium or Easy note patterns. Original files remain untouched.')
         outer.addWidget(self.workflow_heading)
         self.bulk_source=QComboBox();self.bulk_source.addItems(['Expert then Hard','Expert','Hard'])
@@ -69,7 +69,7 @@ class CleanerPanel(QWidget):
         if four_fret:
             # Hidden stacked pages also contribute their minimum width to the window.
             # Keep this explanation wrappable with Windows fonts and larger text.
-            self.bulk_source_hint=QLabel('Automatic Medium + Easy generation — source difficulty (apply settings to update the review)')
+            self.bulk_source_hint=QLabel('Automatic Medium + Easy generation — missing tracks only; hardest available authored source')
             self.bulk_source_hint.setObjectName('bulkSourceHint');self.bulk_source_hint.setWordWrap(True)
             # A wrapped label must not shrink below its height-for-width hint.
             self.bulk_source_hint.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Minimum)
@@ -79,7 +79,7 @@ class CleanerPanel(QWidget):
         scroll=QScrollArea();scroll.setWidgetResizable(True);outer.addWidget(scroll,1)
         body=QWidget();scroll.setWidget(body);content=QVBoxLayout(body);content.setContentsMargins(0,0,8,0);content.setSpacing(8)
         if four_fret:
-            content.addWidget(self.bulk_source_hint);content.addWidget(self.bulk_source);content.addWidget(self.bulk_sustains)
+            content.addWidget(self.bulk_source_hint);self.bulk_source.hide();self.bulk_sustains.hide()
         self.sysex_cleanup=QCheckBox('Allow reviewed MIDI SysEx removal')
         self.sysex_cleanup.setToolTip('Opt in to remove unsupported guitar SysEx messages in MIDI input. Note timing is retained, but special gameplay mechanics may be lost.')
         self.sysex_cleanup.toggled.connect(self.settings_changed)
@@ -361,7 +361,7 @@ class CleanerPanel(QWidget):
                      reduce_dense=False,keep_original_audio=self.keep_audio.isChecked(),
                      open_note_mode=self.open_note_mode.currentData())
         if self.four_fret:
-            options.update(medium_source=self.bulk_source.currentText(),preserve_sustains=self.bulk_sustains.isChecked())
+            options.update(fill_missing_difficulties=True,medium_source=self.bulk_source.currentText(),preserve_sustains=self.bulk_sustains.isChecked())
         return options
     def settings_pending(self):
         return bool(self.rows) and (bool(self._shared_corrections) or self._adopted_pending or
@@ -952,9 +952,11 @@ class CleanerPanel(QWidget):
                'Song: '+(row['metadata'].get('Name','') or Path(row['path']).parent.name),
                'Artist: '+(row['metadata'].get('Artist','') or '(missing)'),
                'Audio: '+(Path(row['audio']).name if row['audio'] else '(needs matching recording)'),'',
-               ('Scope: create Medium + Easy, fill missing slots and clean ALL difficulties. Listed sustain repairs change holds.' if self.four_fret else 'Scope: all guitar difficulties. Forced HOPO/strum intent is retained where supported; other instruments are omitted. Reported sustain repairs change holds.'),'']
+               ('Scope: preserve authored tracks, fill missing difficulties, clean ALL difficulties. Listed sustain repairs change holds.' if self.four_fret else 'Scope: all guitar difficulties. Forced HOPO/strum intent is retained where supported; other instruments are omitted. Reported sustain repairs change holds.'),'']
         if row.get('sync_values'):
             values=row['sync_values'];lines += [f"Stored Offset: {values['offset_seconds']:g} s; song.ini delay: {values['delay_ms']:g} ms",'Synchronization: '+('manually reviewed for this source' if row.get('sync_review') else ('automatic — song.ini delay only' if row.get('synchronization',{}).get('automatic') else 'no adjustment needed')),'']
+        if row.get('difficulty_review'):
+            lines+=['DIFFICULTY REVIEW']+[f"{d}: {r['status']} | source {r['source']} | {r['original_gems']} → {r['output_gems']} gems" for d,r in row['difficulty_review'].items()]+['']
         lines += ['• '+message for message in row['errors']]
         lines += ['', 'PLANNED CHANGES — '+str(len(row['changes']))]
         for change in row['changes']:

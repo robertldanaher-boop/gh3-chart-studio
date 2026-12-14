@@ -123,7 +123,7 @@ def _source_snapshot_current(snapshot,path,key):
     return current is not None and current==snapshot['inventory']
 
 
-def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False,keep_original_audio=True,meter_variant=None,source_snapshot=None,capture_source=False,open_note_mode='remove'):
+def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False,keep_original_audio=True,meter_variant=None,source_snapshot=None,capture_source=False,open_note_mode='remove',fill_missing_difficulties=False):
     path=Path(path).resolve()
     row={'path':str(path),'errors':[],'warnings':[],'changes':[],'metadata':{k:v for k,v in (metadata or {}).items() if k in FIELDS},'audio':str(audio) if audio else '','song':None,'hashes':{}}
     # Per-song timing (seconds) for the scan report: chart reading, audio checks,
@@ -302,7 +302,16 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                 row['changes']+=open_changes
             if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
         row['changes']+=planned_song_info_changes(row,song.metadata,keep_original_audio)
-        if medium_source is not None:
+        generated={}
+        if fill_missing_difficulties:
+            from .difficulty_set import fill_missing_tracks
+            with scan_stage('fill-missing-difficulties',path):
+                song,generated=fill_missing_tracks(song)
+            row['difficulty_generation']=generated
+            for difficulty,details in generated.items():
+                row['changes'].append(dict(action='generate missing '+difficulty,difficulty=difficulty,**details))
+            if generated:row['warnings'].append('Generated missing tracks are playable approximations, not authored difficulty arrangements. Existing tracks are preserved apart from compatibility repairs.')
+        if medium_source is not None and not fill_missing_difficulties:
             from .song_export import prepare_medium
             source=next((d for d in ('Expert','Hard') if song.tracks.get(d)),None) if medium_source=='Expert then Hard' else medium_source
             if source not in ('Expert','Hard') or not song.tracks.get(source):
@@ -322,10 +331,18 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             row['warnings']+=song.warnings+['Existing Easy and Medium are replaced in the output. All four difficulties are cleaned; unsupported markers removed and incompatible sustains repaired as listed. Automatic timing translation affects all tracks together.']
         else:
             # Medium must never export Orange; preserve its sustains using seeded four-fret placement.
-            if any(n.lane==4 for n in song.tracks.get('Medium',[])):
+            if fill_missing_difficulties and any(n.lane>=4 for n in song.tracks.get('Medium',[])):
+                from .editing import nearest_fret_track
+                song.tracks['Medium'],transfers=nearest_fret_track(song.tracks['Medium'],4)
+                row['changes'].append({'action':'repair existing Medium excluded frets without rebuilding','transfers':transfers})
+            elif any(n.lane==4 for n in song.tracks.get('Medium',[])):
                 with scan_stage('remove-orange',path):
                     song,transfer=remove_orange_to_medium(song,'Medium',strict=False,randomize_orange_sustains=open_note_mode!='pattern',sustain_seed=0,pattern_preserving=open_note_mode=='pattern')
                 row['changes'].append({'action':'remove Medium Orange; transfer sustained Orange to four frets','removed':transfer['removed_orange_gems'],'transfers':transfer['sustain_transfers']})
+            if fill_missing_difficulties and any(n.lane>=3 for n in song.tracks.get('Easy',[])):
+                from .editing import nearest_fret_track
+                song.tracks['Easy'],transfers=nearest_fret_track(song.tracks['Easy'],3)
+                row['changes'].append({'action':'repair existing Easy excluded frets without rebuilding','transfers':transfers})
             with scan_stage('clean-all-difficulties',path):
                 clean,review=prepare_cleanup(song,strip_markers=True,trim_sustains=True)
             from .hopo import restore_hopo_intent
@@ -339,7 +356,7 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             row['warnings']+=['All guitar difficulties are cleaned. Forced notes are kept as TheGHOST flips (set its HOPO measure to 2.95); tap notes become forced HOPOs; open-note policy: '+open_note_mode+'.','Other instrument chart sections and artwork are not included.','Metadata values require your verification; structural checks cannot prove factual correctness.']
         if meter_variant or meter_changes:
             from .hopo import restore_hopo_intent
-            if medium_source is None:
+            if medium_source is None or fill_missing_difficulties:
                 intent_sources={d:d for d in clean.tracks}
             else:
                 filled=conversion['difficulty_completion']['filled_from_source']
@@ -357,6 +374,10 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
         elif source_excessive or excessive:
             row['high_note_count_test']={'source_over_limit':source_excessive,'output_over_limit':excessive}
             row['warnings'].append('High-note-count test: preserve playable notes except ordinary compatibility repairs; separate export and individual Wii testing required. Source over 3500: '+str(source_excessive)+'; output over 3500: '+str(excessive))
+        if fill_missing_difficulties:
+            from .difficulty_set import check_complete_conversion
+            check_complete_conversion(clean)
+            row['difficulty_review']={d:dict(status='generated' if d in generated else 'preserved / compatibility checked',source=generated.get(d,{}).get('source',d),output_gems=len(clean.tracks[d]),original_gems=0 if d in generated else len(song.tracks[d])) for d in ('Easy','Medium','Hard','Expert')}
         row['song']=clean if not row['errors'] else None
     except Exception as exc:row['errors'].append(str(exc))
     total=time.perf_counter()-started
@@ -945,6 +966,10 @@ def _export_one(row,folder,keep_original_audio):
             report['warnings']=list(report['warnings'])+['Experimental meter test; Wii gameplay not verified.']
         if row.get('conversion'):
             report['operation']='bulk-four-fret-medium';report['conversion']=row['conversion']
+        if 'difficulty_review' in row:
+            report['difficulty_review']=row['difficulty_review'];report['difficulty_generation']=row['difficulty_generation']
+            result['difficulty_review']=row['difficulty_review']
+            lines.append('DIFFICULTY REVIEW | '+json.dumps(row['difficulty_review']))
         if row.get('sync_source'):report['source_ini_metadata']=dict(row['sync_source'].ini_metadata)
         sync=row.get('synchronization',{})
         if sync:
