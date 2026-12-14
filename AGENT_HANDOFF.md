@@ -1,3 +1,9 @@
+# v0.19.7.dev17 — Game-style preview and slow timing review
+
+- Shared perspective highway for playback and synchronization review; existing horizontal precision chart editor unchanged. Media clock drives note positions at all speeds. 25/50/75/100% playback, first-note pre-roll seek, ±10 ms seek, 1 ms shift increment. No source files modified. Qt backend playback quality and game similarity require user testing.
+- ISO video replacement remains research only: inspect original disc files and Bink format first; no ISO writes implemented.
+- Windows CI and public download verification required. Dev16 validation may still be running; do not claim it passed without checking.
+
 # v0.19.7.dev16 — Preserve authored difficulties; fill missing only
 
 - Prepare Songs now fills missing/empty Easy, Medium, Hard and Expert from the hardest originally playable track (Expert > Hard > Medium > Easy), with 3/4/5 fret limits. No existing compatible difficulty is replaced. Normal compatibility cleanup still applies. Existing incompatible lower-lane notes are remapped without rebuilding the track. Clean Only retains its explicit no-generation scope; single-song explicit conversion remains available for later experiments.

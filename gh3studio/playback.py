@@ -1,8 +1,8 @@
 """Audio-clock-driven chart review. This is not a gameplay engine."""
 import copy
 from pathlib import Path
-from PySide6.QtCore import Qt, QUrl, QTimer, Slot
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import Qt, QUrl, QTimer, Slot, QPointF
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaDevices
 from PySide6.QtWidgets import QWidget,QVBoxLayout,QHBoxLayout,QPushButton,QLabel,QSlider,QDoubleSpinBox,QCheckBox,QFileDialog,QComboBox,QScrollArea,QSpinBox,QGridLayout
 from .editing import timeline,shift_timing,remove_orange_to_medium
@@ -44,6 +44,61 @@ class Highway(QWidget):
                 p.drawEllipse(int(x)-7,int(y)-7,14,14)
         p.end()
 
+class GameHighway(Highway):
+    """Perspective preview driven exclusively by source-media seconds."""
+    def __init__(self):
+        super().__init__();self.difficulty='Medium';self.setMinimumHeight(260)
+    def lane_count(self):
+        return max({'Easy':3,'Medium':4,'Hard':5,'Expert':5}.get(self.difficulty,5),
+                   max((n[2]+1 for n in self.notes),default=0))
+    def project(self,seconds,lane):
+        # Linear time along the highway, narrower toward the horizon.
+        hit=self.height()*.85;top=self.height()*.09
+        depth=(seconds+self.shift-self.position)/4
+        y=hit-(hit-top)*depth
+        half=self.width()*.43*(1-.62*depth)
+        x=self.width()/2+half*(2*(lane+.5)/self.lane_count()-1)
+        return QPointF(x,y)
+    def paintEvent(self,event):
+        p=QPainter(self);p.setRenderHint(QPainter.Antialiasing);p.fillRect(self.rect(),QColor('#101722'))
+        colors=['#4cd964','#ef5350','#ffe066','#42a5f5','#ff9800']
+        lanes=self.lane_count();now=self.position-self.shift
+        def edge(t,l):return self.project(t,l-.5)
+        p.setPen(QPen(QColor('#536174'),1));p.setBrush(QColor('#202834'))
+        p.drawPolygon(QPolygonF([edge(now,0),edge(now+4,0),edge(now+4,lanes),edge(now,lanes)]))
+        for lane in range(lanes+1):p.drawLine(edge(now, lane),edge(now+4,lane))
+        p.setPen(QPen(QColor('white'),2));p.drawLine(edge(now,0),edge(now,lanes))
+        for lane in range(lanes):
+            p.setBrush(QColor(colors[lane%5]));p.setPen(QPen(QColor('#e8edf3'),2));p.drawEllipse(self.project(now,lane),10,7)
+        for start,end,lane,hopo in reversed(self.notes):
+            if end<now-.35 or start>now+4:continue
+            color=QColor(colors[lane%5]);point=self.project(max(now-.35,start),lane)
+            tail=self.project(min(now+4,end),lane)
+            if end>start:p.setPen(QPen(color,4));p.drawLine(point,tail)
+            if start<now-.35:continue
+            size=max(3,11*(1-.62*(start-now)/4))
+            p.setBrush(color);p.setPen(QPen(QColor('white') if hopo and self.highlight else QColor('#111111'),2))
+            p.drawEllipse(point,size,size*.58)
+        p.end()
+
+def add_timing_controls(layout,player,highway,shift):
+    """Shared slow playback and precise seek controls; never alter source timing."""
+    row=QHBoxLayout();layout.addLayout(row);row.addWidget(QLabel('Speed'))
+    speed=QComboBox()
+    for rate in (.25,.5,.75,1.):speed.addItem(f'{rate:.0%}',rate)
+    speed.setCurrentIndex(3);speed.currentIndexChanged.connect(lambda _:player.setPlaybackRate(speed.currentData()))
+    row.addWidget(speed)
+    first=QPushButton('First note');row.addWidget(first)
+    def seek_first():
+        if highway.notes:
+            player.setPosition(max(0,round((min(n[0] for n in highway.notes)+highway.shift-1)*1000)))
+    first.clicked.connect(seek_first)
+    for delta in (-10,10):
+        button=QPushButton(f'{delta:+d} ms');row.addWidget(button)
+        button.clicked.connect(lambda checked=False,d=delta:player.setPosition(max(0,min(player.duration(),player.position()+d))))
+    row.addStretch()
+    return speed
+
 class PlaybackPanel(QWidget):
     def __init__(self,owner):
         super().__init__();self.owner=owner;self.current=None;self.undo_stack=[];self.redo_stack=[];self.pending_play=False;self.audio_name="";self.sustain_source=None;self.sustain_open_note_mode='remove'
@@ -60,7 +115,7 @@ class PlaybackPanel(QWidget):
         row=QHBoxLayout();layout.addLayout(row);row.addWidget(QLabel('View track'))
         self.difficulty=QComboBox();self.difficulty.currentTextChanged.connect(self.select_difficulty);row.addWidget(self.difficulty)
         self.provenance=QLabel('No chart loaded');self.provenance.setWordWrap(True);self.provenance.setObjectName('muted');row.addWidget(self.provenance,1)
-        self.highway=Highway();layout.addWidget(self.highway,1)
+        self.highway=GameHighway();layout.addWidget(self.highway,1)
         self.edit_button=QPushButton('Edit displayed chart…');self.edit_button.clicked.connect(self.open_editor);layout.addWidget(self.edit_button)
         self.highway.setContextMenuPolicy(Qt.CustomContextMenu);self.highway.customContextMenuRequested.connect(self.open_editor)
         self.seek=QSlider(Qt.Horizontal);self.seek.setRange(0,0);self.seek.sliderMoved.connect(self.player.setPosition);layout.addWidget(self.seek)
@@ -86,7 +141,8 @@ class PlaybackPanel(QWidget):
         self.threshold=QDoubleSpinBox();self.threshold.setDecimals(4);self.threshold.setRange(.01,1);self.threshold.setValue(1/3);self.threshold.valueChanged.connect(self.rebuild);row.addWidget(self.threshold)
         row=QHBoxLayout();options.addLayout(row)
         label=QLabel('Preview shift (ms; + = notes later)');label.setWordWrap(True);row.addWidget(label,1)
-        self.shift=QDoubleSpinBox();self.shift.setRange(-10000,10000);self.shift.setDecimals(1);self.shift.valueChanged.connect(self.shift_changed);row.addWidget(self.shift)
+        self.shift=QDoubleSpinBox();self.shift.setRange(-10000,10000);self.shift.setDecimals(1);self.shift.setSingleStep(1);self.shift.valueChanged.connect(self.shift_changed);row.addWidget(self.shift)
+        self.speed=add_timing_controls(layout,self.player,self.highway,self.shift)
         row=QHBoxLayout();options.addLayout(row)
         self.apply_button=QPushButton('Apply shift to output');self.apply_button.clicked.connect(self.apply_shift);row.addWidget(self.apply_button)
         self.undo_button=QPushButton('Undo shift');self.undo_button.clicked.connect(self.undo);row.addWidget(self.undo_button)
@@ -111,7 +167,7 @@ class PlaybackPanel(QWidget):
     def set_focused(self,focused):
         self.legacy_conversion.setVisible(not focused)
         self.setMinimumHeight(275 if focused else 0)
-        self.highway.setMinimumHeight(140 if focused else 220)
+        self.highway.setMinimumHeight(180 if focused else 260)
     def refresh_devices(self):
         previous=self.devices.currentData()
         self.devices.blockSignals(True);self.devices.clear();self.devices.addItem('Windows / system default',None)
@@ -241,6 +297,7 @@ class PlaybackPanel(QWidget):
         profile=(self.owner.report or {}).get('hopo_assistance') if self.current and self.current[0] is self.owner.converted and self.current[1]=='Medium' else None
         self.threshold.setEnabled(not bool(profile))
         threshold=1/profile['importer_hopo_measure'] if profile else self.threshold.value()
+        self.highway.difficulty=self.current[1] if self.current else 'Medium'
         self.highway.notes=timeline(*self.current,threshold) if self.current else []
         self.highway.update();self.update_busy(self.owner.busy(),False)
     def update_busy(self,busy,cancellable):
