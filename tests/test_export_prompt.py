@@ -29,7 +29,7 @@ def test_special_handling_reasons():
     assert special_handling(dict(ready, changes=[{'action': 'remove unsupported guitar MIDI SysEx'}])) == 'MIDI SysEx removed'
     assert special_handling(dict(ready, changes=[{'action': 'neutralize unsupported meter to 4/4'}])) == 'time signature converted'
     assert special_handling(dict(ready, high_note_count_test=True)) == 'high note count test'
-    assert special_handling(dict(ready, open_note_count=3)) == 'open notes replaced'
+    assert special_handling(dict(ready, open_note_count=3)) == ''     # replaced automatically by the chosen policy
     assert special_handling(dict(ready, errors=['x'])) == 'needs action'
     assert special_handling(dict(ready, meter_test={'meters': ['7/8']})) == 'time-signature test'
     assert special_handling(dict(ready, duplicate_of={'path': 'p', 'reason': 'r'})) == 'duplicate'

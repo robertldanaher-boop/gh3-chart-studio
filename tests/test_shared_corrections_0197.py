@@ -16,7 +16,9 @@ def test_shared_metadata_requires_explicit_apply(app,tmp_path):
     clean.recheck(0,metadata={'Name':'Corrected','Artist':'Artist'});wait(w)
     assert not w.busy()
     assert prepare.rows[0] is original
-    assert prepare.settings_pending() and not prepare.approve.isEnabled()
+    assert prepare.settings_pending()
+    prepare.approve.setChecked(True)                      # dev18: clickable, but never accepted while pending
+    assert not prepare.approve.isChecked() and 'Apply pending settings' in prepare.status.text()
     assert prepare._shared_corrections[0]['metadata']['Name']=='Corrected'
     prepare.apply_settings();wait(w)
     assert not prepare.settings_pending()

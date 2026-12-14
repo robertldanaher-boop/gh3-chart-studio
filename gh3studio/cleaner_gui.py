@@ -64,7 +64,6 @@ def special_handling(row):
     if row.get('meter_test'):return 'time-signature test'
     if row.get('errors') or row.get('song') is None:return 'needs action'
     if row.get('high_note_count_test'):return 'high note count test'
-    if row.get('open_note_count'):return 'open notes replaced'
     for change in row.get('changes',[]):
         reason=SPECIAL_ACTIONS.get(change.get('action'))
         if reason:return reason
@@ -153,7 +152,7 @@ class CleanerPanel(QWidget):
         self.select_all=QPushButton('Select all');self.select_all.clicked.connect(lambda:self.set_checked(True));row.addWidget(self.select_all)
         self.select_ready=QPushButton('Ready only');self.select_ready.clicked.connect(lambda:self.set_checked(True,ready_only=True));row.addWidget(self.select_ready)
         self.select_ready.setToolTip('Check only songs that export with routine cleanup. Leaves out songs that need a fix, duplicates, and songs '
-                                     'with special handling (time-signature or high-note-count tests, SysEx removal, open-note replacement).')
+                                     'with special handling (time-signature or high-note-count tests, SysEx removal, time-signature conversion).')
         self.select_none=QPushButton('Clear');self.select_none.clicked.connect(lambda:self.set_checked(False));row.addWidget(self.select_none)
         self.selection_summary=QLabel();self.selection_summary.setObjectName('muted');self.selection_summary.setWordWrap(True);content.addWidget(self.selection_summary)
         split=QSplitter(Qt.Horizontal);split.setMinimumHeight(220);split.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);content.addWidget(split,1)

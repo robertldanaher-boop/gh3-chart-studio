@@ -13,6 +13,14 @@ def click_approval(panel):
     assert not panel.owner.busy()
 
 
+def click_refused(panel):
+    """dev18: the box stays clickable while settings are pending, but a click does not stick and says why."""
+    assert panel.approve.isEnabled()
+    QTest.mouseClick(panel.approve,Qt.LeftButton,pos=panel.approve.rect().topLeft()+QPoint(8,panel.approve.height()//2))
+    assert not panel.approve.isChecked()
+    assert 'Apply pending settings' in panel.status.text()
+
+
 def test_clean_approval_after_scan_and_apply(app,tmp_path):
     root=tmp_path/'pack'
     fixture(root/'Artist - Song',metadata={'Name':'Song','Artist':'Artist'})
@@ -20,7 +28,8 @@ def test_clean_approval_after_scan_and_apply(app,tmp_path):
     w.tabs.setCurrentWidget(p);p.scan(root);wait(w);app.processEvents()
     click_approval(p)
     p.sysex_cleanup.setChecked(True)
-    assert not p.approve.isChecked() and not p.approve.isEnabled()
+    assert not p.approve.isChecked()
+    click_refused(p)
     assert p.apply_pending_button.isEnabled()
     p.apply_pending_button.click();wait(w);app.processEvents()
     assert not p.settings_pending()
@@ -36,7 +45,7 @@ def test_approval_restores_after_workspace_roundtrip(app,tmp_path):
     w.tabs.setCurrentWidget(w.adapt);QTest.qWait(20)
     bulk=w.adapt.bulk
     assert bulk.settings_pending()
-    assert not bulk.approve.isEnabled()
+    click_refused(bulk)
     bulk.apply_pending_button.click();wait(w);app.processEvents()
     click_approval(bulk)
     w.tabs.setCurrentWidget(p);QTest.qWait(20)
