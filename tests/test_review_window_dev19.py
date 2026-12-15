@@ -70,8 +70,9 @@ def test_review_list_pops_out_resizes_and_comes_back(tmp_path, app):
     window.close(); app.processEvents()
     assert panel.review_window is None and panel.table.window() is w
     assert panel.queue_placeholder.isHidden() and not panel.queue_area.isHidden()
-    panel.pop_out_button.click(); app.processEvents()       # can pop out again; reopens at the saved size
-    assert panel.review_window is not None and panel.review_window.width() >= 1200
+    assert panel.session.get('review_window_geometry')      # size remembered for this session
+    panel.pop_out_button.click(); app.processEvents()       # can pop out again (restored size is clamped to the screen)
+    assert panel.review_window is not None and panel.review_window.isVisible()
     panel.dock_button.click(); app.processEvents()
     assert panel.review_window is None and panel.table.window() is w
     w.close()
