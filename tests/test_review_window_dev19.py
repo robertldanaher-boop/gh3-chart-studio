@@ -76,3 +76,38 @@ def test_review_list_pops_out_resizes_and_comes_back(tmp_path, app):
     panel.dock_button.click(); app.processEvents()
     assert panel.review_window is None and panel.table.window() is w
     w.close()
+
+
+def test_pop_out_header_and_docking_preserve_review(tmp_path, app, monkeypatch):
+    w,panel=scan(tmp_path,app)
+    assert panel.pop_out_button.text()=='Pop Out'
+    assert w.adapt.bulk.pop_out_button.text()=='Pop Out'
+    assert panel.pop_out_button.parentWidget() is panel.queue_area
+    before=checked_names(panel)
+    original=panel.rows
+    def no_scan(*args,**kwargs):
+        raise AssertionError('Moving the song list must not rescan')
+    monkeypatch.setattr(panel,'scan',no_scan)
+    panel.pop_out_button.click();app.processEvents()
+    assert panel.pop_out_button.text()=='Dock List'
+    assert panel.rows is original and checked_names(panel)==before
+    panel.pop_out_button.click();app.processEvents()
+    assert panel.review_window is None
+    assert panel.pop_out_button.text()=='Pop Out'
+    assert panel.rows is original and checked_names(panel)==before
+    w.close()
+
+def test_song_list_context_menu_offers_pop_out(tmp_path,app,monkeypatch):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QMenu
+    w,panel=scan(tmp_path,app)
+    seen=[]
+    def inspect(menu,*args):
+        seen.extend(action.text() for action in menu.actions())
+        menu.actions()[0].trigger()
+    monkeypatch.setattr(QMenu,'exec',inspect)
+    panel.song_context_menu(QPoint(-1,-1))
+    assert 'Pop Out Song List' in seen
+    assert panel.review_window is not None
+    panel.dock_queue()
+    w.close()

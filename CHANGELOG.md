@@ -1,3 +1,7 @@
+# v0.19.7.dev21 — Discoverable song list pop-out
+
+- Dedicated Song List header and short Pop Out button in both workspaces; Dock List when detached; right-click Pop Out Song List even over blank list space. Existing resize, maximize and session geometry retained. No scan or review changes when docking. Added tests for state preservation and context menu. Windows CI/public download verification required.
+
 # v0.19.7.dev20 — One collection export
 
 - Normal exports from multiple source roots now share one destination with song folders directly underneath; one batch-wide collision reservation, cleanup log and summary. Single-source defaults unchanged. Combined default: GH3 output / Combined Songs. Validate destination against every source root. Time-signature and high-note-count experimental exports remain segregated. Preserve Dev19 changes. Windows CI and anonymous public download verification required.

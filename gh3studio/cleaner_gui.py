@@ -175,8 +175,16 @@ class CleanerPanel(QWidget):
         content.addWidget(self.queue_area,1)
         self.queue_placeholder=QWidget();placeholder=QHBoxLayout(self.queue_placeholder);placeholder.setContentsMargins(0,0,0,0)
         placeholder.addWidget(QLabel('The review list is open in its own window.'),1)
-        self.dock_button=QPushButton('Bring review list back');self.dock_button.clicked.connect(self.dock_queue);placeholder.addWidget(self.dock_button)
+        self.dock_button=QPushButton('Dock List');self.dock_button.clicked.connect(self.dock_queue);placeholder.addWidget(self.dock_button)
         content.addWidget(self.queue_placeholder);self.queue_placeholder.hide();self.review_window=None
+        header=QHBoxLayout();queue.addLayout(header)
+        title=QLabel('Song List');title.setStyleSheet('font-weight: bold;')
+        header.addWidget(title);header.addStretch(1)
+        self.pop_out_button=QPushButton('Pop Out')
+        self.pop_out_button.setToolTip('Open the song list in a separate resizable window. Close or Dock List to return.')
+        self.pop_out_button.setAccessibleName('Pop out song list')
+        self.pop_out_button.clicked.connect(self.toggle_queue_window)
+        header.addWidget(self.pop_out_button)
         row=QHBoxLayout();queue.addLayout(row)
         self.search=QLineEdit();self.search.setPlaceholderText('Find a song or artist…')
         # Text boxes would swallow a dropped folder as typed text (hiding every row or
@@ -193,9 +201,6 @@ class CleanerPanel(QWidget):
         self.select_issue=QComboBox();self.select_issue.setToolTip('Check only the songs with one kind of issue and show just those, to work through one fix at a time.')
         self.select_issue.activated.connect(self.issue_group_chosen);row.addWidget(self.select_issue,1);self.select_issue.setEnabled(False)
         self.group_view=None
-        self.pop_out_button=QPushButton('Open list in its own window')
-        self.pop_out_button.setToolTip('Move the review list into a separate window you can resize or maximize. Close it to bring the list back.')
-        self.pop_out_button.clicked.connect(self.pop_out_queue);row.addWidget(self.pop_out_button)
         self.selection_summary=QLabel();self.selection_summary.setObjectName('muted');self.selection_summary.setWordWrap(True);queue.addWidget(self.selection_summary)
         split=QSplitter(Qt.Horizontal);split.setMinimumHeight(220);split.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);queue.addWidget(split,1);self.queue_split=split
         self.table=QTableWidget(0,5);self.table.setHorizontalHeaderLabels(['Use','Song','Artist','Status / action needed','Source'])
@@ -307,10 +312,14 @@ class CleanerPanel(QWidget):
             header.moveSection(header.visualIndex(logical),visual)
     def song_context_menu(self,pos):
         index=self.table.indexAt(pos)
-        if not index.isValid() or self.owner.busy():return
+        if self.owner.busy():return
+        menu=QMenu(self)
+        menu.addAction('Dock List' if self.review_window else 'Pop Out Song List',self.toggle_queue_window)
+        if not index.isValid():
+            menu.exec(self.table.viewport().mapToGlobal(pos));return
+        menu.addSeparator()
         self.table.selectRow(index.row())
         row=self.rows[index.row()]
-        menu=QMenu(self)
         for label,callback in [('Edit song metadata…',self.edit_metadata),('Locate audio…',self.choose_audio),
                                ('Choose chart…',self.choose_chart),('Review synchronization…',self.review_sync),
                                ('Recheck this song',lambda:self.recheck(index.row()))]:
@@ -647,6 +656,10 @@ class CleanerPanel(QWidget):
             self.owner.log_line(f'REVIEW_UPDATE processed={len(updated)} source_reused={sum(bool(r.get("source_reused")) for _,r in updated)}')
         self.owner.run_job('Applying settings…' if on_complete else 'Re-checking songs…',work,ready,True)
 
+    def toggle_queue_window(self):
+        if self.review_window is None:self.pop_out_queue()
+        else:self.dock_queue()
+
     def pop_out_queue(self):
         """Show the review list in its own window (resizable, maximizable)."""
         if self.review_window is not None:
@@ -654,7 +667,7 @@ class CleanerPanel(QWidget):
         window=ReviewWindow(self);self.review_window=window
         self.queue_area.setParent(None);window.layout().addWidget(self.queue_area)
         self.queue_split.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding)
-        self.pop_out_button.setText('Bring list back');self.pop_out_button.clicked.disconnect();self.pop_out_button.clicked.connect(self.dock_queue)
+        self.pop_out_button.setText('Dock List');self.pop_out_button.setAccessibleName('Dock song list')
         self.queue_placeholder.show()
         geometry=self.session.get('review_window_geometry')
         if geometry:window.restoreGeometry(geometry)
@@ -672,7 +685,7 @@ class CleanerPanel(QWidget):
         content=self.queue_placeholder.parentWidget().layout()
         content.insertWidget(content.indexOf(self.queue_placeholder),self.queue_area,1)
         self.queue_split.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored)
-        self.pop_out_button.setText('Open list in its own window');self.pop_out_button.clicked.disconnect();self.pop_out_button.clicked.connect(self.pop_out_queue)
+        self.pop_out_button.setText('Pop Out');self.pop_out_button.setAccessibleName('Pop out song list')
         self.queue_placeholder.hide();self.queue_area.show()
         if not from_window:window.close()
         window.deleteLater()

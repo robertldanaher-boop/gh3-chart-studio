@@ -1,3 +1,7 @@
+# v0.19.7.dev21 — Discoverable song list pop-out
+
+- Dedicated Song List header and short Pop Out button in both workspaces; Dock List when detached; right-click Pop Out Song List even over blank list space. Existing resize, maximize and session geometry retained. No scan or review changes when docking. Added tests for state preservation and context menu. Windows CI/public download verification required.
+
 ## Collection planning — agreed December 15, 2026
 
 - Start with a configurable target of 100 unique songs per ISO; this is a conservative planning target, not a proven engine maximum.
