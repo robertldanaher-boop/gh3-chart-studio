@@ -1,3 +1,10 @@
+# v0.19.7.dev19 — Review list pops out; scans pre-check routine songs; select by issue
+
+- **Pop-out review list:** "Open list in its own window" moves the search/filter, list, details tabs and song tools (`CleanerPanel.queue_area`) into a separate resizable, maximizable window (`ReviewWindow`). Closing it or "Bring list back" docks it again; its size is remembered for the session. Export, approval and status stay in the main window.
+- **After a scan only songs needing no special handling are checked** (`special_handling(row)==''`); duplicates, blocked songs and special-handling songs start unchecked. Re-renders that preserve selection keep the user's choices.
+- **Select by issue:** a combo lists every issue type in the review with counts (`selection_group`: issue_category labels, plus "Ready · <special reason>" and "Ready, no special handling"). Choosing one checks only those songs and shows only them; "Show all songs again", the list filter or any selection button returns to the full list.
+- Requested by Bob Dec 15 (large batches hard to navigate). Active agent: Claude. Windows CI and public download verification required before link delivery.
+
 # v0.19.7.dev18 — Ready only means no special handling; export always asks where
 
 - **Ready only** now checks only songs that export with routine cleanup. It leaves out songs needing a fix, duplicates, time-signature and high-note-count tests, SysEx removal and time-signature conversion (`cleaner_gui.special_handling`). Open notes are not special: the chosen note-replacement policy handles them automatically. The status line counts what was left out and why.

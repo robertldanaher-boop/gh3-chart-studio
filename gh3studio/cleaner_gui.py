@@ -70,6 +70,28 @@ def special_handling(row):
     return ''
 
 
+READY_GROUP='Ready, no special handling'
+
+
+def selection_group(row):
+    """The issue type a song is listed under in "Select by issue"."""
+    category=issue_category(row)[1]
+    if category!='Ready':return category
+    reason=special_handling(row)
+    return f'Ready · {reason}' if reason else READY_GROUP
+
+
+class ReviewWindow(QDialog):
+    """A separate, resizable window holding a panel's review list."""
+    def __init__(self,panel):
+        super().__init__(panel.window(),Qt.Window|Qt.WindowMinMaxButtonsHint|Qt.WindowCloseButtonHint)
+        self.panel=panel
+        self.setWindowTitle(('Prepare songs' if panel.four_fret else 'Clean only')+' — review list')
+        QVBoxLayout(self).setContentsMargins(10,10,10,10)
+    def closeEvent(self,event):
+        self.panel.dock_queue(from_window=True);super().closeEvent(event)
+
+
 class CleanerPanel(QWidget):
     def __init__(self,owner,four_fret=False):
         super().__init__();self.four_fret=four_fret;self.owner=owner;self.rows=[];self.root=None;self.last_output=None;self.song_info_rows=[];self.scan_metrics={}
@@ -143,19 +165,35 @@ class CleanerPanel(QWidget):
         self.add_source_button.setToolTip('Add more song folders to this review. Each one is searched with all its subfolders; songs found in more than one source are listed once.')
         row.addWidget(self.add_source_button)
         self.cancel_button=QPushButton('Cancel');self.cancel_button.clicked.connect(owner.cancel);row.addWidget(self.cancel_button)
-        row=QHBoxLayout();content.addLayout(row)
+        # The review list and its tools live in one widget so it can pop out
+        # into its own resizable window for large batches (dev19).
+        self.queue_area=QWidget();queue=QVBoxLayout(self.queue_area);queue.setContentsMargins(0,0,0,0);queue.setSpacing(8)
+        content.addWidget(self.queue_area,1)
+        self.queue_placeholder=QWidget();placeholder=QHBoxLayout(self.queue_placeholder);placeholder.setContentsMargins(0,0,0,0)
+        placeholder.addWidget(QLabel('The review list is open in its own window.'),1)
+        self.dock_button=QPushButton('Bring review list back');self.dock_button.clicked.connect(self.dock_queue);placeholder.addWidget(self.dock_button)
+        content.addWidget(self.queue_placeholder);self.queue_placeholder.hide();self.review_window=None
+        row=QHBoxLayout();queue.addLayout(row)
         self.search=QLineEdit();self.search.setPlaceholderText('Find a song or artist…')
         # Text boxes would swallow a dropped folder as typed text (hiding every row or
         # replacing the output path); let the drop reach the window, which scans it.
         self.search.setAcceptDrops(False);self.search.textChanged.connect(self.filter_rows);row.addWidget(self.search,1)
-        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates','Time signature tests','High note count tests','Metadata required','SysEx review','Audio required']);self.filter.currentIndexChanged.connect(self.filter_rows);row.addWidget(self.filter)
+        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates','Time signature tests','High note count tests','Metadata required','SysEx review','Audio required']);self.filter.currentIndexChanged.connect(self.filter_changed);row.addWidget(self.filter)
         self.select_all=QPushButton('Select all');self.select_all.clicked.connect(lambda:self.set_checked(True));row.addWidget(self.select_all)
         self.select_ready=QPushButton('Ready only');self.select_ready.clicked.connect(lambda:self.set_checked(True,ready_only=True));row.addWidget(self.select_ready)
         self.select_ready.setToolTip('Check only songs that export with routine cleanup. Leaves out songs that need a fix, duplicates, and songs '
                                      'with special handling (time-signature or high-note-count tests, SysEx removal, time-signature conversion).')
         self.select_none=QPushButton('Clear');self.select_none.clicked.connect(lambda:self.set_checked(False));row.addWidget(self.select_none)
-        self.selection_summary=QLabel();self.selection_summary.setObjectName('muted');self.selection_summary.setWordWrap(True);content.addWidget(self.selection_summary)
-        split=QSplitter(Qt.Horizontal);split.setMinimumHeight(220);split.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);content.addWidget(split,1)
+        row=QHBoxLayout();queue.addLayout(row)
+        row.addWidget(QLabel('Select by issue'))
+        self.select_issue=QComboBox();self.select_issue.setToolTip('Check only the songs with one kind of issue and show just those, to work through one fix at a time.')
+        self.select_issue.activated.connect(self.issue_group_chosen);row.addWidget(self.select_issue,1);self.select_issue.setEnabled(False)
+        self.group_view=None
+        self.pop_out_button=QPushButton('Open list in its own window')
+        self.pop_out_button.setToolTip('Move the review list into a separate window you can resize or maximize. Close it to bring the list back.')
+        self.pop_out_button.clicked.connect(self.pop_out_queue);row.addWidget(self.pop_out_button)
+        self.selection_summary=QLabel();self.selection_summary.setObjectName('muted');self.selection_summary.setWordWrap(True);queue.addWidget(self.selection_summary)
+        split=QSplitter(Qt.Horizontal);split.setMinimumHeight(220);split.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);queue.addWidget(split,1);self.queue_split=split
         self.table=QTableWidget(0,5);self.table.setHorizontalHeaderLabels(['Use','Song','Artist','Status / action needed','Source'])
         self.table.setColumnHidden(4,True);self.table.verticalHeader().hide();self.table.verticalHeader().setDefaultSectionSize(36);self.table.setAlternatingRowColors(True);self.table.setShowGrid(False)
         self.table.setColumnWidth(0,44);self.table.setColumnWidth(1,175);self.table.setColumnWidth(2,120)
@@ -184,12 +222,12 @@ class CleanerPanel(QWidget):
         self.metadata_review_rows=[]
         self.metadata_apply=QPushButton('Apply metadata corrections')
         self.metadata_apply.clicked.connect(self.apply_metadata_review)
-        metadata_actions=QHBoxLayout();content.addLayout(metadata_actions);metadata_actions.addWidget(self.metadata_apply)
+        metadata_actions=QHBoxLayout();queue.addLayout(metadata_actions);metadata_actions.addWidget(self.metadata_apply)
         self.metadata_lookup=QPushButton('Identify metadata online…');self.metadata_lookup.clicked.connect(self.identify_metadata);metadata_actions.addWidget(self.metadata_lookup)
         self.metadata_ledger=QPushButton('Export metadata ledger…');self.metadata_ledger.clicked.connect(self.export_metadata_ledger);metadata_actions.addWidget(self.metadata_ledger)
         self.results=QTextEdit();self.results.setReadOnly(True);self.results.setPlainText('Your cleanup results and log location will appear here.');self.detail_tabs.addTab(self.results,'Results')
         split.setSizes([640,330]);split.setStretchFactor(0,2);split.setStretchFactor(1,1)
-        row=QHBoxLayout();content.addLayout(row)
+        row=QHBoxLayout();queue.addLayout(row)
         self.metadata_button=QPushButton('Edit song details…');self.metadata_button.clicked.connect(self.edit_metadata);row.addWidget(self.metadata_button)
         self.audio_button=QPushButton('Choose audio…');self.audio_button.clicked.connect(self.choose_audio);row.addWidget(self.audio_button)
         self.chart_button=QPushButton('Choose chart…');self.chart_button.clicked.connect(self.choose_chart);row.addWidget(self.chart_button)
@@ -605,12 +643,80 @@ class CleanerPanel(QWidget):
             self.owner.log_line(f'REVIEW_UPDATE processed={len(updated)} source_reused={sum(bool(r.get("source_reused")) for _,r in updated)}')
         self.owner.run_job('Applying settings…' if on_complete else 'Re-checking songs…',work,ready,True)
 
+    def pop_out_queue(self):
+        """Show the review list in its own window (resizable, maximizable)."""
+        if self.review_window is not None:
+            self.review_window.raise_();self.review_window.activateWindow();return
+        window=ReviewWindow(self);self.review_window=window
+        self.queue_area.setParent(None);window.layout().addWidget(self.queue_area)
+        self.queue_split.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding)
+        self.pop_out_button.setText('Bring list back');self.pop_out_button.clicked.disconnect();self.pop_out_button.clicked.connect(self.dock_queue)
+        self.queue_placeholder.show()
+        geometry=self.session.get('review_window_geometry')
+        if geometry:window.restoreGeometry(geometry)
+        else:
+            screen=self.screen().availableGeometry() if self.screen() else None
+            window.resize(min(1400,screen.width()-80) if screen else 1200,min(900,screen.height()-80) if screen else 800)
+        window.show();window.raise_()
+    def dock_queue(self,from_window=False):
+        """Put the review list back into this page."""
+        window=self.review_window
+        if window is None:return
+        self.review_window=None
+        self.session['review_window_geometry']=window.saveGeometry()
+        self.queue_area.setParent(None)
+        content=self.queue_placeholder.parentWidget().layout()
+        content.insertWidget(content.indexOf(self.queue_placeholder),self.queue_area,1)
+        self.queue_split.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored)
+        self.pop_out_button.setText('Open list in its own window');self.pop_out_button.clicked.disconnect();self.pop_out_button.clicked.connect(self.pop_out_queue)
+        self.queue_placeholder.hide();self.queue_area.show()
+        if not from_window:window.close()
+        window.deleteLater()
+    def refresh_issue_groups(self):
+        """Fill "Select by issue" with the issue types in this review and their counts."""
+        counts={}
+        for row in self.rows:
+            group=selection_group(row);counts[group]=counts.get(group,0)+1
+        order=lambda g:(0 if g==READY_GROUP else 1 if g.startswith('Ready · ') else 2,g)
+        self.select_issue.blockSignals(True);self.select_issue.clear()
+        self.select_issue.addItem('Choose an issue type…',None)
+        for group in sorted(counts,key=order):self.select_issue.addItem(f'{group} ({counts[group]})',group)
+        if self.group_view is not None:self.select_issue.addItem('Show all songs again','__all__')
+        index=self.select_issue.findData(self.group_view) if self.group_view is not None else 0
+        self.select_issue.setCurrentIndex(max(index,0));self.select_issue.blockSignals(False)
+        self.select_issue.setEnabled(bool(self.rows))
+    def issue_group_chosen(self,index):
+        group=self.select_issue.itemData(index)
+        if group is None:return
+        if group=='__all__':self.show_all_groups();return
+        self.check_group(group)
+    def check_group(self,group):
+        """Check only the songs of one issue type and show just those."""
+        if self.owner.busy():return
+        self.table.blockSignals(True)
+        picked=0
+        for i,row in enumerate(self.rows):
+            use=selection_group(row)==group
+            picked+=use
+            self.table.item(i,0).setCheckState(Qt.Checked if use else Qt.Unchecked)
+        self.table.blockSignals(False)
+        self.group_view=group
+        self.filter.blockSignals(True);self.filter.setCurrentIndex(0);self.filter.blockSignals(False)
+        self.approve.setChecked(False);self.selection_changed();self.filter_rows();self.refresh_issue_groups()
+        note=(' Duplicates and time-signature tests are not part of a normal export.' if group in ('Duplicate','Time signature review') else
+              ' These songs are blocked until fixed; fix them, then export.' if not group.startswith('Ready') else
+              ' Approve the reviewed changes, then export.')
+        self.status.setText(f'Checked and showing {picked} '+('song' if picked==1 else 'songs')+f': {group}.'+note)
+    def show_all_groups(self):
+        self.group_view=None;self.filter_rows();self.refresh_issue_groups()
+    def filter_changed(self,*args):
+        self.group_view=None;self.filter_rows();self.refresh_issue_groups()
     def filter_rows(self,*args):
         query=self.search.text().casefold().strip();mode=self.filter.currentIndex()
         for i,row in enumerate(self.rows):
             text=' '.join([row['path'],*row['metadata'].values()]).casefold()
             duplicate=bool(row.get('duplicate_of'))
-            visible=(not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate and not row.get('meter_test')) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate) or (mode==4 and bool(row.get('meter_test')) and not duplicate) or (mode==5 and bool(row.get('high_note_count_test')) and not duplicate) or (mode==6 and issue_category(row)[0]==0) or (mode==7 and issue_category(row)[0]==1) or (mode==8 and issue_category(row)[0]==3))
+            visible=(self.group_view is None or selection_group(row)==self.group_view) and (not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate and not row.get('meter_test')) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate) or (mode==4 and bool(row.get('meter_test')) and not duplicate) or (mode==5 and bool(row.get('high_note_count_test')) and not duplicate) or (mode==6 and issue_category(row)[0]==0) or (mode==7 and issue_category(row)[0]==1) or (mode==8 and issue_category(row)[0]==3))
             self.table.setRowHidden(i,not visible)
         if self.table.currentRow()>=0 and self.table.isRowHidden(self.table.currentRow()):
             self.table.clearSelection();self.table.setCurrentCell(-1,-1)
@@ -629,6 +735,7 @@ class CleanerPanel(QWidget):
         if self.four_fret:self.export_button.setText(f'Prepare && export · {checked} songs')
     def set_checked(self,checked,ready_only=False):
         if self.owner.busy():return
+        if self.group_view is not None:self.group_view=None;self.filter_rows();self.refresh_issue_groups()
         self.table.blockSignals(True)
         left_out={}
         for i,row in enumerate(self.rows):
@@ -938,11 +1045,15 @@ class CleanerPanel(QWidget):
         self.table.blockSignals(True)
         self.table.setRowCount(0);self.table.setRowCount(len(self.rows))
         for index,row in enumerate(self.rows):
-            self.set_row_cells(index,row,Qt.Unchecked if row.get('duplicate_of') else previous.get(row['path'],Qt.Checked))
+            # A new scan checks only songs that export with routine cleanup (dev19);
+            # "Select by issue" or "Select all" picks the others.
+            default=Qt.Unchecked if special_handling(row) else Qt.Checked
+            self.set_row_cells(index,row,Qt.Unchecked if row.get('duplicate_of') else previous.get(row['path'],default))
         self.table.blockSignals(False);self.skip_button.hide()
+        if not preserve_selection:self.group_view=None
         self.render_song_info();self.sort_queue_by_column(3)
         if self.rows:self.table.selectRow(self.table.verticalHeader().logicalIndex(0))
-        self.show_details();self.selection_changed();self.filter_rows()
+        self.show_details();self.selection_changed();self.filter_rows();self.refresh_issue_groups()
     def update_rows(self,updates):
         """Replace specific queue rows after a recheck without rebuilding the queue.
 
@@ -968,7 +1079,7 @@ class CleanerPanel(QWidget):
         self.table.blockSignals(False);self.skip_button.hide()
         self.render_song_info();self.sort_queue_by_column(3)
         if 0<=current<len(self.rows):self.table.setCurrentCell(current,self.table.currentColumn() if self.table.currentColumn()>=0 else 0)
-        self.show_details();self.selection_changed();self.filter_rows()
+        self.show_details();self.selection_changed();self.filter_rows();self.refresh_issue_groups()
     def song_info_entries(self):
         """(row index, change) for every song-info edit in the queue, in queue order."""
         return [(index,change) for index,row in enumerate(self.rows) for change in row['changes'] if change.get('song_info')]
