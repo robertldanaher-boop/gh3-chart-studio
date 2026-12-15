@@ -100,14 +100,25 @@ def test_pop_out_header_and_docking_preserve_review(tmp_path, app, monkeypatch):
 def test_song_list_context_menu_offers_pop_out(tmp_path,app,monkeypatch):
     from PySide6.QtCore import QPoint
     from PySide6.QtWidgets import QMenu
+    import gh3studio.cleaner_gui as cleaner_gui
     w,panel=scan(tmp_path,app)
     seen=[]
-    def inspect(menu,*args):
-        seen.extend(action.text() for action in menu.actions())
-        menu.actions()[0].trigger()
-    monkeypatch.setattr(QMenu,'exec',inspect)
-    panel.song_context_menu(QPoint(-1,-1))
-    assert 'Pop Out Song List' in seen
-    assert panel.review_window is not None
-    panel.dock_queue()
-    w.close()
+    # Use a Python adapter rather than monkeypatching the overloaded Qt C++
+    # exec method, which can invoke the real blocking popup on Windows.
+    class InspectMenu:
+        def __init__(self, parent):
+            self.menu=QMenu(parent)
+        def __getattr__(self, name):
+            return getattr(self.menu,name)
+        def exec(self,*args):
+            actions=self.menu.actions()
+            seen.extend(action.text() for action in actions)
+            actions[0].trigger()
+    monkeypatch.setattr(cleaner_gui,'QMenu',InspectMenu)
+    try:
+        panel.song_context_menu(QPoint(-1,-1))
+        assert 'Pop Out Song List' in seen
+        assert panel.review_window is not None
+        panel.dock_queue()
+    finally:
+        w.close()
