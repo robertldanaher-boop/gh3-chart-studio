@@ -27,7 +27,7 @@ def test_metadata_rows_stay_queued_and_source_context(app,tmp_path):
     p.scan(root);wait(w)
     assert len(p.rows)==1
     assert issue_category(p.rows[0])[0]==0
-    assert p.table.item(0,0).checkState()==Qt.Checked
+    assert p.table.item(0,0).checkState()==Qt.Unchecked     # dev19: blocked songs start unchecked; fixing checks them
     assert p.metadata_review.item(0,0).text()==path.parent.name
     assert p.metadata_review.item(0,1).text()==path.name
     p.metadata_review.item(0,3).setText('Band')

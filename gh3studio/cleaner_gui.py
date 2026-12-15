@@ -46,10 +46,14 @@ def issue_category(row):
 
 SPECIAL_ACTIONS={
     'remove unsupported guitar MIDI SysEx':'MIDI SysEx removed',
+    'reduce high-density GH3 Wii track':'notes reduced for the Wii limit',
+}
+# Automatic by default ("Automatically correct incompatible time signatures"), so
+# not special handling; still its own group in "Select by issue".
+NOTABLE_ACTIONS={
     'neutralize unsupported meter to 4/4':'time signature converted',
     'experimental meter conversion':'time signature converted',
     'recompute meter-dependent HOPO intent':'time signature converted',
-    'reduce high-density GH3 Wii track':'notes reduced for the Wii limit',
 }
 
 
@@ -62,7 +66,7 @@ def special_handling(row):
     """
     if row.get('duplicate_of'):return 'duplicate'
     if row.get('meter_test'):return 'time-signature test'
-    if row.get('errors') or row.get('song') is None:return 'needs action'
+    if row.get('errors') or ('song' in row and row['song'] is None):return 'needs action'
     if row.get('high_note_count_test'):return 'high note count test'
     for change in row.get('changes',[]):
         reason=SPECIAL_ACTIONS.get(change.get('action'))
@@ -77,7 +81,7 @@ def selection_group(row):
     """The issue type a song is listed under in "Select by issue"."""
     category=issue_category(row)[1]
     if category!='Ready':return category
-    reason=special_handling(row)
+    reason=special_handling(row) or next((NOTABLE_ACTIONS[c['action']] for c in row.get('changes',[]) if c.get('action') in NOTABLE_ACTIONS),'')
     return f'Ready · {reason}' if reason else READY_GROUP
 
 
@@ -1068,6 +1072,7 @@ class CleanerPanel(QWidget):
         for index,row in updates:
             old=self.rows[index];check=self.table.item(index,0)
             keep=check.checkState() if check is not None and old['path']==row['path'] and not old.get('duplicate_of') and not old.get('meter_test') else Qt.Checked
+            if special_handling(old) and not special_handling(row):keep=Qt.Checked   # fixed: now ready for a normal export
             if old.get('source_root') and not row.get('source_root'):row['source_root']=old['source_root']
             self.rows[index]=row;updated.add(index)
             self.set_row_cells(index,row,keep)

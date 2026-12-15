@@ -22,6 +22,7 @@ def scan(tmp_path, app):
         fixture(source / name, {'Name': name, 'Artist': 'Artist'})
     (source / 'No Audio' / 'song.wav').unlink()
     w = Window(); w.show(); panel = w.cleaner
+    w.tabs.setCurrentWidget(panel)
     panel.scan(source); wait(w); app.processEvents()
     return w, panel
 
@@ -30,6 +31,8 @@ def test_scan_checks_only_songs_without_special_handling(tmp_path, app):
     w, panel = scan(tmp_path, app)
     assert checked_names(panel) == {'Plain A', 'Plain B'}
     assert selection_group(next(r for r in panel.rows if r['metadata']['Name'] == 'Plain A')) == READY_GROUP
+    converted = {'errors': [], 'song': object(), 'changes': [{'action': 'neutralize unsupported meter to 4/4'}]}
+    assert selection_group(converted) == 'Ready · time signature converted'
     w.close()
 
 
@@ -58,7 +61,7 @@ def test_review_list_pops_out_resizes_and_comes_back(tmp_path, app):
     panel.pop_out_button.click(); app.processEvents()
     window = panel.review_window
     assert window is not None and window.isVisible()
-    assert panel.table.window() is window and panel.queue_placeholder.isVisible()
+    assert panel.table.window() is window and not panel.queue_placeholder.isHidden()
     assert window.windowFlags() & Qt.WindowMaximizeButtonHint
     window.resize(1300, 900); app.processEvents()
     assert panel.table.height() > 400                       # the list grows with the window
@@ -66,7 +69,7 @@ def test_review_list_pops_out_resizes_and_comes_back(tmp_path, app):
     assert panel.details.toPlainText()                      # details still follow the selection
     window.close(); app.processEvents()
     assert panel.review_window is None and panel.table.window() is w
-    assert not panel.queue_placeholder.isVisible() and panel.queue_area.isVisible()
+    assert panel.queue_placeholder.isHidden() and not panel.queue_area.isHidden()
     panel.pop_out_button.click(); app.processEvents()       # can pop out again; reopens at the saved size
     assert panel.review_window is not None and panel.review_window.width() >= 1200
     panel.dock_button.click(); app.processEvents()

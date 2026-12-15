@@ -27,7 +27,7 @@ def test_special_handling_reasons():
     ready = {'errors': [], 'song': object(), 'changes': [{'action': 'keep forced HOPO/strum notes as TheGHOST flips'}]}
     assert special_handling(ready) == ''
     assert special_handling(dict(ready, changes=[{'action': 'remove unsupported guitar MIDI SysEx'}])) == 'MIDI SysEx removed'
-    assert special_handling(dict(ready, changes=[{'action': 'neutralize unsupported meter to 4/4'}])) == 'time signature converted'
+    assert special_handling(dict(ready, changes=[{'action': 'neutralize unsupported meter to 4/4'}])) == ''   # automatic by default
     assert special_handling(dict(ready, high_note_count_test=True)) == 'high note count test'
     assert special_handling(dict(ready, open_note_count=3)) == ''     # replaced automatically by the chosen policy
     assert special_handling(dict(ready, errors=['x'])) == 'needs action'
