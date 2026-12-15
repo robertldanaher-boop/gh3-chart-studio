@@ -756,17 +756,16 @@ class CleanerPanel(QWidget):
             return
         self.status.setText('Selection updated. Blocked songs cannot export; their reasons will be recorded in the results. Review changes, approve the reviewed changes, then export.' if checked else 'Selection cleared.')
     def default_export_destination(self):
-        """One collection folder per selected source; never merge separate packs."""
+        """One collection folder per export, with songs directly underneath."""
         if self.root is None:return None
         category='GH3 Four Fret Output' if self.four_fret else 'GH3 Cleaned Output'
         if len(getattr(self,'roots',[]) or [])>1:
-            # Several sources: one output folder; each source gets its own subfolder.
-            return (self.root if self.root.name.casefold()=='desktop' else self.root.parent)/category
+            return (self.root if self.root.name.casefold()=='desktop' else self.root.parent)/category/'Combined Songs'
         return (self.root/category/self.root.name if self.root.name.casefold()=='desktop' else self.root.parent/category/self.root.name)
     def source_roots(self):
         return list(getattr(self,'roots',None) or ([self.root] if self.root else []))
     def output_plan(self,base):
-        """{source root: output folder}. One source: base itself; several: base/<source name>."""
+        """All source roots map to the same collection folder."""
         return export_destinations(self.source_roots(),base)
     def output_is_safe(self,base):
         from .cleaner import safe_export_destination
@@ -1262,14 +1261,14 @@ class CleanerPanel(QWidget):
     def updated_exports(self,base,rows):
         """Songs in rows that were exported to this output before (their folders are replaced)."""
         from .song_identity import export_folder_path
-        plan=self.output_plan(base);roots=self.source_roots();found=[]
+        found=[];reserved={}
         for row in rows:
             if row.get('song') is None:continue
-            source=Path(row.get('source_root') or row['path']).resolve()
-            root=next((r for r in roots if source==r or source.is_relative_to(r)),roots[0] if roots else None)
-            dest=plan.get(root,Path(base))
-            try:folder=export_folder_path(dest,row['song'].metadata,row['path'])
+            dest=high_note_count_root(base) if row.get('high_note_count_test') or over_limit_gems(row['song']) else Path(base)
+            names=reserved.setdefault(dest,set())
+            try:folder=export_folder_path(dest,row['song'].metadata,row['path'],names)
             except OSError:continue
+            names.add(folder.name.casefold())
             if folder.exists():found.append(folder)
         return found
     def confirm_export_destination(self,output,rows):
@@ -1334,20 +1333,14 @@ class CleanerPanel(QWidget):
         if not self.output_path.text().strip():return
         path=Path(self.output_path.text().strip()).resolve()
         if not self.output_is_safe(path):self.status.setText('Choose an output outside the source folders.');return
-        roots=self.source_roots();plan=self.output_plan(path);options=self.inspection_options()
+        roots=self.source_roots();options=self.inspection_options()
         from .cleaner import safe_export_destination
-        if not all(safe_export_destination(root,dest/'Time signature tests') for root in roots for dest in plan.values()):
+        if not all(safe_export_destination(root,path/'Time signature tests') for root in roots):
             self.status.setText('Unsafe time-signature test destination.');return
         candidates=[r for r in self.rows if r.get('meter_test') and not r.get('duplicate_of')]
         if not candidates:return
         def work(cancel):
-            results=[]
-            for root in roots:
-                if cancel():break
-                batch=[r for r in candidates if Path(r['path']).resolve().is_relative_to(root)]
-                if batch:
-                    results+=export_meter_tests(batch,plan[root],root,options,cancel,self.owner.worker.progress.emit)
-            return results
+            return export_meter_tests(candidates,path,roots,options,cancel,self.owner.worker.progress.emit)
         def ready(results):
             self.last_output=path
             self.status.setText(f'Time-signature test export: {sum(r["status"]=="exported" for r in results)} exported; {sum(r["status"]=="failed" for r in results)} failed. See Time signature tests / cleanup.log.')
@@ -1372,7 +1365,7 @@ class CleanerPanel(QWidget):
         if blocked:
             self.show_blocked(blocked,len(candidates)-len(blocked));return
         destination=(self.root if self.root.name.casefold()=='desktop' else self.root.parent)/'GH3 Compatibility Test v0.18.22'
-        if len(self.source_roots())==1:destination=destination/self.root.name  # several sources: one subfolder each
+        destination=destination/(self.root.name if len(self.source_roots())==1 else 'Combined Songs')
         self.export_to(destination,selected_rows=candidates)
 
     def export_to(self,path,skip_blocked=False,selected_rows=None):
@@ -1390,28 +1383,16 @@ class CleanerPanel(QWidget):
                       for i,row in enumerate(self.rows) if row.get('duplicate_of')]
         if selected_rows is None:
             skipped += [dict(r,skip_reason='Set aside for time-signature testing') for r in self.rows if r.get('meter_test') and not r.get('duplicate_of')]
-        plan=self.output_plan(path);roots=self.source_roots()
-        def root_of(row):
-            source=Path(row.get('source_root') or row['path']).resolve()
-            return next((r for r in roots if source==r or source.is_relative_to(r)),roots[0])
-        batches=[(root,plan[root],[r for r in selected if root_of(r)==root],[r for r in skipped if root_of(r)==root]) for root in roots]
-        batches=[b for b in batches if b[2] or b[3]]
-        test_plan={}
+        roots=self.source_roots()
+        test_base=None
         if any(r.get('high_note_count_test') or (r.get('song') and over_limit_gems(r['song'])) for r in selected if not r['errors']):
             try:
                 test_base=high_note_count_root(path)
                 if not self.output_is_safe(test_base):raise ChartError('Choose a safe separate high-note-count output folder')
-                test_plan=self.output_plan(test_base)
             except (ChartError,ValueError) as exc:
                 self.status.setText(str(exc));return
         def work(cancel):
-            results=[];done_before=0;total=len(selected)
-            for root,dest,rows,skipped_rows in batches:
-                if cancel():break
-                emit=lambda done,count,name,offset=done_before:self.owner.worker.progress.emit(offset+done,total,name)
-                results+=export_cleaned(rows,dest,root,cancel,emit,skipped=skipped_rows,keep_original_audio=keep_audio,high_note_count_destination=test_plan.get(root))
-                done_before+=len(rows)
-            return results
+            return export_cleaned(selected,path,roots,cancel,self.owner.worker.progress.emit,skipped=skipped,keep_original_audio=keep_audio,high_note_count_destination=test_base)
         self.owner.goal='orange' if self.four_fret else 'clean';self.steps.set_step(2)
         self.status.setText(f'Starting cleanup of {len(selected)} checked songs. Output: {path}')
         def ready(results):
@@ -1419,7 +1400,7 @@ class CleanerPanel(QWidget):
             done=[r for r in results if r['status']!='skipped']
             self.status.setText(f'Export finished: {sum(r["status"]=="exported" for r in results)} exported, {sum(r["status"]=="failed" for r in results)} failed'
                                 +(f', {len(skipped)} skipped' if skipped else '')+f'; {len(selected)-len(done)} unprocessed. Open results & logs for details.')
-            lines=['OUTPUT: '+str(path)]+(['HIGH NOTE COUNT TEST OUTPUT: '+str(test_base)] if test_plan else [])+['LOG: '+str(dest/'cleanup.log') for _,dest,_,_ in batches]+['']
+            lines=['OUTPUT: '+str(path)]+(['HIGH NOTE COUNT TEST OUTPUT: '+str(test_base)] if test_base else [])+['LOG: '+str(path/'cleanup.log')]+['']
             for result in results:
                 lines.append({'exported':'EXPORTED: ','skipped':'SKIPPED: '}.get(result['status'],'NEEDS HELP: ')+result['source'])
                 if result.get('high_note_count_test'):lines.append('EXPERIMENTAL HIGH NOTE COUNT — TEST INDIVIDUALLY')

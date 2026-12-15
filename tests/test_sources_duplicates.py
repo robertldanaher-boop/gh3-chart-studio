@@ -40,9 +40,9 @@ def test_duplicates_identical_files_and_same_title(tmp_path):
     assert copy.get('duplicate_of') is None and one['duplicate_of']['path'] == copy['path']
 
 
-def test_destinations_one_subfolder_per_source():
+def test_destinations_one_shared_collection():
     plan = export_destinations([Path('/x/Songs'), Path('/y/Songs'), Path('/z/Pack')], '/out')
-    assert [p.name for p in plan.values()] == ['Songs', 'Songs (2)', 'Pack']
+    assert list(plan.values()) == [Path('/out')]*3
     assert export_destinations([Path('/x/Songs')], '/out') == {Path('/x/Songs'): Path('/out')}
 
 
@@ -65,7 +65,7 @@ def build_sources(tmp_path):
     return a, b
 
 
-def test_gui_scans_several_sources_skips_duplicates_and_exports_per_source(app, tmp_path):
+def test_gui_scans_several_sources_skips_duplicates_and_exports_one_collection(app, tmp_path):
     a, b = build_sources(tmp_path)
     w = Window(); w.show(); panel = w.cleaner
     w.start_guided('clean', [str(a), str(b), str(a / 'Deep')]); wait(w)
@@ -83,12 +83,13 @@ def test_gui_scans_several_sources_skips_duplicates_and_exports_per_source(app, 
     assert not panel.table.item(dup[0],0).flags() & Qt.ItemIsUserCheckable
 
     base = Path(panel.output_path.text())
-    assert base == (tmp_path / 'GH3 Cleaned Output').resolve()
+    assert base == (tmp_path / 'GH3 Cleaned Output' / 'Combined Songs').resolve()
     panel.approve.setChecked(True); panel.export_button.click(); wait(w)
-    out_a, out_b = base / 'Pack A', base / 'Pack B'
-    assert sorted(p.name for p in out_a.iterdir() if p.is_dir()) == ['Band - Other', 'Metallica - One']
-    assert sorted(p.name for p in out_b.iterdir() if p.is_dir()) == ['Solo Act - Third']
-    log_b = (out_b / 'cleanup.log').read_text(encoding='utf-8')
+    assert sorted(p.name for p in base.iterdir() if p.is_dir()) == ['Band - Other', 'Metallica - One', 'Solo Act - Third']
+    import json
+    summary=json.loads((base/'cleanup_summary.json').read_text(encoding='utf-8'))
+    assert len(summary['results'])==4 and summary['requested']==3 and summary['skipped']==1
+    log_b = (base / 'cleanup.log').read_text(encoding='utf-8')
     assert 'SKIPPED | ' in log_b and 'Duplicate (identical files) of' in log_b and 'Traceback' not in log_b
     assert '3 exported, 0 failed, 1 skipped' in panel.status.text()
     w.close(); app.processEvents()
@@ -117,3 +118,11 @@ def test_details_show_whether_audio_is_copied_or_reencoded(app, tmp_path):
     text = panel.details.toPlainText()
     assert 'AUDIO PLAN: re-encode — the recording is WAV' in text       # fixtures use WAV recordings
     w.close(); app.processEvents()
+
+def test_shared_export_rejects_destination_inside_any_source(tmp_path):
+    from gh3studio.cleaner import export_cleaned
+    a,b=build_sources(tmp_path)
+    rows=scan_charts(a)+scan_charts(b)
+    with pytest.raises(ChartError):
+        export_cleaned(rows,b/'unsafe',[a,b])
+    assert not (b/'unsafe').exists()

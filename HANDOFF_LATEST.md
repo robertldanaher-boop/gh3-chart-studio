@@ -1,3 +1,8 @@
+# v0.19.7.dev20 — One collection export
+
+- Normal exports from multiple source roots now share one destination with song folders directly underneath; one batch-wide collision reservation, cleanup log and summary. Single-source defaults unchanged. Combined default: GH3 output / Combined Songs. Validate destination against every source root. Time-signature and high-note-count experimental exports remain segregated. Preserve Dev19 changes. Windows CI and anonymous public download verification required.
+- Deferred: privacy audit and pseudonymous independent repository migration; dedicated project contact and respectful invitation to Nanook/TheGHOST; companion tool integrations, not a rewrite of TheGHOST. No migration, outreach or stable merge without approval.
+
 # v0.19.7.dev19 — Review list pops out; scans pre-check routine songs; select by issue
 
 - **Pop-out review list:** "Open list in its own window" moves the search/filter, list, details tabs and song tools (`CleanerPanel.queue_area`) into a separate resizable, maximizable window (`ReviewWindow`). Closing it or "Bring list back" docks it again; its size is remembered for the session. Export, approval and status stay in the main window.

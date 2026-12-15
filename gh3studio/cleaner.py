@@ -506,16 +506,8 @@ def mark_duplicates(rows):
 
 
 def export_destinations(roots,base,single_root_uses_base=True):
-    """Output folder per source root. One root: base itself (unchanged behavior).
-    Several: base/<source folder name>, with (2), (3) if two sources share a name."""
-    roots=[Path(r) for r in roots]
-    if len(roots)==1 and single_root_uses_base:return {roots[0]:Path(base)}
-    names=set();result={}
-    for root in roots:
-        stem=root.name or root.drive.rstrip(':\\/') or 'Source';name=stem;number=2
-        while name.casefold() in names:name=f'{stem} ({number})';number+=1
-        names.add(name.casefold());result[root]=Path(base)/name
-    return result
+    """All source roots share one collection destination."""
+    return {Path(root):Path(base) for root in roots}
 
 
 def scan_workers():
@@ -1012,8 +1004,9 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
     progress finish. Each song's log ends with a TIMING line.
     keep_original_audio: see song_export._export_song_folder.
     """
-    root=Path(source_root).resolve();dest=Path(destination).resolve()
-    if not safe_export_destination(root,dest):raise ChartError('Choose an output directory outside the scanned source tree, or the dedicated GH3 output folder on Desktop')
+    roots=[Path(r).resolve() for r in source_root] if isinstance(source_root,(list,tuple)) else [Path(source_root).resolve()]
+    dest=Path(destination).resolve()
+    if not roots or not all(safe_export_destination(root,dest) for root in roots):raise ChartError('Choose an output directory outside the scanned source tree, or the dedicated GH3 output folder on Desktop')
     dest.mkdir(parents=True,exist_ok=True)
     log_path=dest/'cleanup.log'
     def log(message):
@@ -1021,7 +1014,7 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
             stream.write(datetime.now().astimezone().isoformat(timespec='seconds')+' '+message+'\n')
     workers=workers or export_workers()
     started=time.perf_counter()
-    log(f'START | source={root} | output={dest} | requested={len(rows)}'+(f' | skipped={len(skipped)}' if skipped else '')
+    log(f'START | source={"; ".join(str(root) for root in roots)} | output={dest} | requested={len(rows)}'+(f' | skipped={len(skipped)}' if skipped else '')
         +f' | songs at once={workers} | audio={"keep original Ogg when possible" if keep_original_audio else "re-encode to update tags"}')
     results=[]
     for row in skipped:
@@ -1044,7 +1037,7 @@ def export_cleaned(rows,destination,source_root,cancel=lambda:False,progress=lam
             if row.get('high_note_count_test') or over_limit_gems(row['song']):
                 if test_dest is None:
                     test_dest=Path(high_note_count_destination or high_note_count_root(dest)).resolve()
-                    if not safe_export_destination(root,test_dest) or test_dest==dest or test_dest.is_relative_to(dest) or dest.is_relative_to(test_dest) or not is_high_note_count_destination(test_dest):
+                    if not all(safe_export_destination(root,test_dest) for root in roots) or test_dest==dest or test_dest.is_relative_to(dest) or dest.is_relative_to(test_dest) or not is_high_note_count_destination(test_dest):
                         raise ChartError('High-note-count tests need a separate safe output tree outside the normal export')
                 parent=test_dest
             names=reserved.setdefault(parent,set())
@@ -1119,7 +1112,8 @@ def meter_test_rows(rows, options=None, cancel=lambda:False, progress=lambda *ar
 def export_meter_tests(rows,destination,source_root,options=None,cancel=lambda:False,progress=lambda *args:None):
     """Write experimental pairs under the dedicated output directory."""
     destination=Path(destination)/'Time signature tests'
-    if not safe_export_destination(source_root,destination):raise ChartError('Unsafe meter test output directory')
+    roots=source_root if isinstance(source_root,(list,tuple)) else [source_root]
+    if not roots or not all(safe_export_destination(root,destination) for root in roots):raise ChartError('Unsafe meter test output directory')
     prepared=meter_test_rows(rows,options,cancel,progress)
     if cancel():return []
     return export_cleaned(prepared,destination,source_root,cancel,progress,keep_original_audio=(options or {}).get('keep_original_audio',True))
