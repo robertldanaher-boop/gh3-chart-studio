@@ -1,3 +1,10 @@
+## Collection planning — agreed December 15, 2026
+
+- Start with a configurable target of 100 unique songs per ISO; this is a conservative planning target, not a proven engine maximum.
+- Future planner: deduplicate by normalized artist/title and file identity, estimate compiled size with explicit uncertainty, split into flat TheGHOST-ready collection folders, support artist/genre/difficulty grouping, record manifests and gameplay validation.
+- Test 100, then 120, 150, and only then 200 songs if prior stages succeed; verify entire setlist navigation, tracks at the end, score saves and reload after Dolphin restart. Record compiled sizes and failure symptoms. Preserve original ISO and source songs. No assumed maximum from compression alone.
+- Keep experimental note-count/meter exports isolated and leave TheGHOST compilation to upstream. Destination-level deduplication across export sessions remains outstanding.
+
 # v0.19.7.dev20 — One collection export
 
 - Normal exports from multiple source roots now share one destination with song folders directly underneath; one batch-wide collision reservation, cleanup log and summary. Single-source defaults unchanged. Combined default: GH3 output / Combined Songs. Validate destination against every source root. Time-signature and high-note-count experimental exports remain segregated. Preserve Dev19 changes. Windows CI and anonymous public download verification required.
