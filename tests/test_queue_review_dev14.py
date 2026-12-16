@@ -20,7 +20,8 @@ def test_shared_preferences_without_scan(app,tmp_path):
     assert q.open_note_mode.currentData()=='green' and not w.busy()
     w.close()
 
-def test_metadata_rows_stay_queued_and_source_context(app,tmp_path):
+def test_metadata_rows_stay_queued_and_source_context(app,tmp_path,monkeypatch):
+    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path/'appdata'))
     root=tmp_path/'pack'
     path=fixture(root/'Missing Artist',metadata={'Name':'Song','Artist':''})
     w=Window();p=w.cleaner
@@ -56,3 +57,56 @@ def test_odd_meter_automatically_cleaned_by_default(app,tmp_path):
     assert path.read_bytes()==original
     assert p.table.item(0,0).checkState()==Qt.Checked
     w.close()
+
+
+def test_online_metadata_lookup_and_apply_distinguishes_unmatched(app,tmp_path,monkeypatch):
+    import gh3studio.metadata_intelligence as mi
+    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path/'appdata'))
+    root=tmp_path/'pack'
+    path=fixture(root/'Matched',metadata={'Name':'Correct Title','Artist':''})
+    fixture(root/'Unmatched',metadata={'Name':'Another Title','Artist':''})
+    def identify(row,ledger,online,cancel):
+        if Path(row['path']).parent.name=='Matched':
+            return {'Artist':'Correct Artist','Name':'Correct Title','method':'MusicBrainz exact artist/title match','automatic':False}
+    monkeypatch.setattr(mi,'identify',identify)
+    w=Window();p=w.cleaner
+    try:
+        p.scan(root);wait(w)
+        p.start_metadata_lookup(list(enumerate(p.rows)));wait(w)
+        assert '1 matched; 1 unresolved' in p.status.text()
+        p.metadata_apply.click();wait(w)
+        by_name={r['metadata']['Name']:r for r in p.rows}
+        assert by_name['Correct Title']['metadata']['Artist']=='Correct Artist'
+        assert not by_name['Correct Title']['errors']
+        assert issue_category(by_name['Another Title'])[0]==0
+        assert 'Metadata applied: 1' in p.status.text()
+        assert '1 still missing metadata' in p.status.text()
+        assert p.metadata_review.rowCount()==1
+        p.metadata_apply.click()
+        assert 'No valid corrections' in p.status.text()
+        # Previous human approval is reapplied on a fresh scan of identical sources.
+        p.scan(root);wait(w)
+        by_name={r['metadata']['Name']:r for r in p.rows}
+        assert by_name['Correct Title']['metadata']['Artist']=='Correct Artist'
+        assert not by_name['Correct Title']['errors']
+        from gh3studio.chartio import read_chart
+        assert not read_chart(path).metadata.get('Artist')
+    finally:w.close()
+
+
+def test_metadata_bulk_apply_revalidates_all_rows(app,tmp_path,monkeypatch):
+    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path/'appdata'))
+    root=tmp_path/'pack'
+    for n in range(12):fixture(root/f'Song {n}',metadata={'Name':f'Title {n}','Artist':''})
+    w=Window();p=w.cleaner
+    try:
+        p.scan(root);wait(w)
+        assert p.metadata_review.rowCount()==12
+        p.check_group('Metadata required')
+        for line in range(12):p.metadata_review.item(line,3).setText('Verified Artist')
+        p.metadata_apply.click();wait(w)
+        assert all(not r['errors'] and r['metadata']['Artist']=='Verified Artist' for r in p.rows)
+        assert p.metadata_review.rowCount()==0 and p.group_view is None
+        assert 'Metadata applied: 12' in p.status.text()
+        assert all(p.table.item(i,0).checkState()==Qt.Checked for i in range(12))
+    finally:w.close()

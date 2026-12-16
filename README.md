@@ -1,4 +1,4 @@
-# GH3 Chart Studio 0.19.7.dev22 (review branch) — Wii chart workshop
+# GH3 Chart Studio 0.19.7.dev23 (review branch) — Wii chart workshop
 
 **Missing Medium in Clean:** Flagged in the song list; choose the Missing Medium filter and opt in to generating a challenging four-fret track from the hardest authored difficulty. Apply settings to review before export. Authored Medium is never regenerated.
 

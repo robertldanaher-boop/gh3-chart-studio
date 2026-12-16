@@ -209,18 +209,26 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
                 row['changes']+=prefix_changes
                 row['warnings'].append('Removed track-number prefix: '+'; '.join(str(c['field'])+': '+repr(c['from'])+' -> '+repr(c['to']) for c in prefix_changes))
             if metadata is not None:row['metadata'].update({k:v for k,v in metadata.items() if k in FIELDS})
+            from .metadata_intelligence import Ledger,missing_required_metadata
+            for p in (path,path.parent/'song.ini'):
+                if p.exists():row['hashes'][str(p)]=hashed(p)
+            if metadata is None and missing_required_metadata(row['metadata']):
+                approved=Ledger().approved(row)
+                if approved:
+                    for field in ('Name','Artist'):
+                        old=row['metadata'].get(field,'');new=approved[field]
+                        if old!=new:
+                            row['metadata'][field]=new
+                            row['changes'].append({'action':'restore approved metadata','song_info':True,'field':field,'from':old,'to':new,'reason':approved['method']})
             song.metadata.update(row['metadata'])
-            for field in ('Name','Artist'):
-                if song.metadata.get(field,'').strip().lower() in ('','unknown','unknown artist','untitled','untitled song'):
-                    row['errors'].append(f'Missing {field}: enter and verify metadata')
+            for field in missing_required_metadata(song.metadata):
+                row['errors'].append(f'Missing {field}: enter and verify metadata')
             missing=[f for f in ('Album','Year','Genre','Charter') if not song.metadata.get(f,'').strip()]
             if missing:row['warnings'].append('Optional metadata missing: '+', '.join(missing))
             from .editing import open_note_marker
             row['open_note_count']=sum(open_note_marker(m) for ms in song.modifiers.values() for _,m in ms)
             row['excluded_fret_count']=sum(n.lane>=3 for d,ns in song.tracks.items() for n in ns)
             if not any(song.tracks.values()) and not row['open_note_count']:raise ChartError('No supported playable guitar notes')
-            for p in (path,path.parent/'song.ini'):
-                if p.exists():row['hashes'][str(p)]=hashed(p)
             if capture_source and before is not None and not row['errors']:
                 from .stems import STREAM_KEYS
                 nested=any((path.parent/str(song.metadata.get(k,'')).replace(chr(92),'/')).resolve().parent!=path.parent

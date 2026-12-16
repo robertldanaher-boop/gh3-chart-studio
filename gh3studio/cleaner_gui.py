@@ -108,6 +108,7 @@ class CleanerPanel(QWidget):
         self.session=owner.collection_session;self.fingerprint_cache=self.session['hashes']
         self._compatibility_pending=None
         self._applied_options=None;self._adopted_pending=False;self._shared_corrections={}
+        self.metadata_suggestions={};self.metadata_lookup_outcomes={}
         from .workspace import StepStrip,heading
         outer=QVBoxLayout(self);outer.setContentsMargins(18,14,18,14);outer.setSpacing(8)
         self.workflow_heading=heading(
@@ -379,9 +380,13 @@ class CleanerPanel(QWidget):
         targets=[(i,r) for i,r in targets if issue_category(r)[0]==0 or any(identity_key(*pair)==identity_key(r['metadata'].get('Name'),r['metadata'].get('Artist')) for _,pair in source_pairs(r))]
         if not targets:self.status.setText('No unresolved or suspicious metadata to identify.');return
         if QMessageBox.question(self,'Online metadata identification',f'Look up {len(targets)} unresolved or suspicious song identities in MusicBrainz? Only candidate artist/title text is sent. No audio or source paths are uploaded. Suggestions require review.')!=QMessageBox.Yes:return
+        self.start_metadata_lookup(targets)
+
+    def start_metadata_lookup(self,targets):
+        from .metadata_intelligence import Ledger,MusicBrainz,identify,candidates
         ledger=Ledger();client=MusicBrainz(ledger)
         def work(cancel):
-            results=[];failures=0
+            results=[];outcomes={};failures=0;processed=0
             for i,row in targets:
                 if cancel():break
                 try:
@@ -390,16 +395,25 @@ class CleanerPanel(QWidget):
                     failures+=1;break  # stop on network/service error, retain completed work
                 if suggestion:
                     ledger.record(row,suggestion,'suggested')
-                    results.append((i,suggestion))
-                else:ledger.record(row,{},'unresolved')
-                if self.owner.worker:self.owner.worker.progress.emit(len(results)+failures,len(targets),Path(row['path']).parent.name)
-            return results,failures
+                    results.append((i,suggestion));outcomes[i]='Match found — review and apply'
+                else:
+                    ledger.record(row,{},'unresolved')
+                    outcomes[i]='No unique exact match — enter title and artist manually' if candidates(row) else 'Not enough identifying information — enter title and artist manually'
+                processed+=1
+                if self.owner.worker:self.owner.worker.progress.emit(processed,len(targets),Path(row['path']).parent.name)
+            return results,outcomes,failures
         def ready(result):
-            results,failures=result
-            self.metadata_suggestions=dict(results)
+            results,outcomes,failures=result
+            self.metadata_suggestions.update(results)
+            for i in outcomes:
+                if outcomes[i].startswith(('No unique','Not enough')):self.metadata_suggestions.pop(i,None)
+            self.metadata_lookup_outcomes.update(outcomes)
             self.render_metadata_review()
             self.detail_tabs.setCurrentWidget(self.metadata_review)
-            self.status.setText(f'{len(results)} metadata suggestions ready. Review the editable values and Apply metadata corrections.'+(' Online lookup stopped on a service error; completed results retained.' if failures else ''))
+            unresolved=len(outcomes)-len(results)
+            self.status.setText(f'{len(results)} matched; {unresolved} unresolved; {len(targets)-len(outcomes)} not checked. '
+                                +'Review matched values and click Apply metadata corrections. Unresolved songs still need a title and artist.'
+                                +(' Online lookup stopped on a service error; completed results retained.' if failures else ''))
         self.owner.run_job('Identifying song metadata…',work,ready,True)
     def render_metadata_review(self):
         self.metadata_review_rows=[i for i,r in enumerate(self.rows) if issue_category(r)[0]==0 or i in getattr(self,'metadata_suggestions',{})]
@@ -408,32 +422,63 @@ class CleanerPanel(QWidget):
         for line,i in enumerate(self.metadata_review_rows):
             row=self.rows[i];path=Path(row['path'])
             suggestion=getattr(self,'metadata_suggestions',{}).get(i,{})
+            outcome=getattr(self,'metadata_lookup_outcomes',{}).get(i,'')
             for col,value in enumerate((path.parent.name,path.name,suggestion.get('Name',row['metadata'].get('Name','')),suggestion.get('Artist',row['metadata'].get('Artist','')))):
-                item=QTableWidgetItem(value);item.setToolTip(str(path)+('\nSuggested: '+suggestion['method'] if suggestion and col>=2 else ''))
+                item=QTableWidgetItem(value);item.setToolTip(str(path)+('\nSuggested: '+suggestion['method'] if suggestion and col>=2 else '')+('\n'+outcome if outcome else ''))
                 if col<2:item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 table.setItem(line,col,item)
         self.detail_tabs.setTabText(self.detail_tabs.indexOf(table),f'Metadata review ({len(self.metadata_review_rows)})')
     def apply_metadata_review(self):
         if self.owner.busy() or not self.require_applied_settings():return
-        targets=[]
+        from .metadata_intelligence import Ledger,missing_required_metadata
+        targets=[];incomplete=0;incomplete_drafts={}
         for line,i in enumerate(self.metadata_review_rows):
             row=self.rows[i]
             metadata=dict(row['metadata'])
             metadata.update(Name=self.metadata_review.item(line,2).text().strip(),Artist=self.metadata_review.item(line,3).text().strip())
-            if metadata!=row['metadata']:
+            if missing_required_metadata(metadata):
+                incomplete+=1;incomplete_drafts[i]=metadata
+                continue
+            if metadata!=row['metadata'] or issue_category(row)[0]==0 or i in self.metadata_suggestions:
                 targets.append((i,dict(row,metadata=metadata,manual_metadata=True)))
-        if not targets:return
+        if not targets:
+            self.status.setText(f'No valid corrections to apply. {incomplete} song(s) still require both title and artist.' if incomplete
+                                else 'No pending metadata corrections to apply.')
+            return
         originals={i:self.rows[i] for i,_ in targets}
         def complete():
-            from .metadata_intelligence import Ledger,usable
-            ledger=Ledger()
+            ledger=Ledger();applied=0;ready=0;not_applied=0;not_saved=0
             for i,old in targets:
-                if self.rows[i].get('manual_metadata'):
-                    proposal=dict(self.rows[i]['metadata'],method='user approved metadata review')
-                    if all(usable(proposal.get(k)) for k in ('Name','Artist')):ledger.record(originals[i],proposal,'human approved')
-                    getattr(self,'metadata_suggestions',{}).pop(i,None)
-                    self.share_manual_correction(old['path'],self.rows[i],{'metadata'})
+                row=self.rows[i]
+                expected=old['metadata']
+                # Verify the reinspection actually retained the approved identity.
+                if (row.get('manual_metadata') and not missing_required_metadata(row['metadata'])
+                        and all(row['metadata'].get(k)==expected.get(k) for k in ('Name','Artist'))
+                        and issue_category(row)[0]!=0):
+                    applied+=1;ready+=not bool(row['errors']) and not row.get('duplicate_of') and not row.get('meter_test')
+                    proposal=dict(row['metadata'],method='user approved metadata review')
+                    if not ledger.record(originals[i],proposal,'human approved'):not_saved+=1
+                    self.metadata_suggestions.pop(i,None)
+                    self.metadata_lookup_outcomes.pop(i,None)
+                    self.share_manual_correction(old['path'],row,{'metadata'})
+                else:
+                    not_applied+=1
+                    self.metadata_lookup_outcomes[i]='Correction not applied — inspect the remaining error and retry'
+            still_missing=sum(issue_category(r)[0]==0 for r in self.rows)
             self.render_metadata_review()
+            for line,i in enumerate(self.metadata_review_rows):
+                if i in incomplete_drafts:
+                    self.metadata_review.item(line,2).setText(incomplete_drafts[i].get('Name',''))
+                    self.metadata_review.item(line,3).setText(incomplete_drafts[i].get('Artist',''))
+            if not still_missing:
+                if self.group_view=='Metadata required':self.group_view=None
+                if self.filter.currentIndex()==6:
+                    self.filter.blockSignals(True);self.filter.setCurrentIndex(0);self.filter.blockSignals(False)
+                self.filter_rows();self.refresh_issue_groups()
+            self.status.setText(f'Metadata applied: {applied}; {ready} ready to export; {applied-ready} have other issues; '
+                                f'{still_missing} still missing metadata'
+                                +(f'; {not_applied} corrections not retained — retry' if not_applied else '')
+                                +(f'; {not_saved} approvals could not be saved to the ledger' if not_saved else '')+'. Review before export.')
         self.reinspect(targets,'Applying metadata corrections to selected songs…',
             'Updated {updated} metadata reviews; {remaining} still need attention.',
             fresh=True,atomic_compatibility=True,on_complete=complete)
@@ -809,7 +854,7 @@ class CleanerPanel(QWidget):
         # No worker, source parsing, or folder search occurs on a tab switch.
         self.roots=roots;self.root=roots[0];self._adopted_pending=True
         self._applied_options=None;self.last_output=None
-        self.rows=[];self.metadata_suggestions={}
+        self.rows=[];self.metadata_suggestions={};self.metadata_lookup_outcomes={}
         for old in other.rows:
             row={k:old[k] for k in ('path','audio','source_root','source_snapshot','manual_audio','manual_metadata','sync_review') if k in old}
             row.update(metadata=dict(old['metadata']),hashes=dict(old.get('hashes',{})),
@@ -843,7 +888,7 @@ class CleanerPanel(QWidget):
         self.roots=roots;self.root=roots[0];self.scan_metrics={}
         self.source_label.setText(self.root.name or str(self.root) if len(roots)==1 else f'{len(roots)} sources: '+', '.join(r.name or str(r) for r in roots))
         self.source_label.setToolTip('\n'.join(str(r) for r in roots))
-        self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.metadata_suggestions={};self.render()
+        self.steps.set_step(0);self.output_path.setText(str(self.default_export_destination()));self.approve.setChecked(False);self.last_output=None;self.rows=[];self.metadata_suggestions={};self.metadata_lookup_outcomes={};self.render()
         self._adopted_pending=False;self._shared_corrections.clear();self._applied_options=self.inspection_options()
         options=dict(self._applied_options,capture_source=True);metrics=self.scan_metrics
         from .scan_checkpoints import ScanCheckpoints
@@ -1007,7 +1052,7 @@ class CleanerPanel(QWidget):
                     ledger.record(dict(row,metadata=before),dict(row['metadata'],method=change['reason']),'automatic local correction')
         mark_duplicates(rows);duplicates=sum(1 for r in rows if r.get('duplicate_of'))
         problems=self.scan_metrics.get('scan_problems',0)
-        self.metadata_suggestions={}
+        self.metadata_suggestions={};self.metadata_lookup_outcomes={}
         self.rows=rows;self.render();self.steps.set_step(1);self.update_settings_gate()
         self.retry_scan.setVisible(bool(problems or self.scan_metrics.get('cancelled')))
         if problems:self.owner.log_line(f'COLLECTION REVIEW: {problems} song folders failed inspection; Resume / Retry Failed Songs is available.')

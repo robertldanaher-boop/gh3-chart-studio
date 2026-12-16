@@ -1,3 +1,7 @@
+# v0.19.7.dev23 — Online metadata review and approval feedback
+
+- Report matched, unresolved, and unchecked metadata results; show per-song lookup outcome in review tooltips. Apply only valid title/artist corrections, verify reinspection retained them, report remaining blockers, and reset an empty Metadata required filter. Restore previous human-approved metadata for identical chart/audio bytes on later scans; originals remain untouched. Added mocked online lookup through approval and fresh-scan regression test. Windows CI/public download verification pending.
+
 # v0.19.7.dev22 — Clean detects missing Medium and offers optional generation
 
 - Clean flags empty or absent Medium guitar tracks and shows a missing-Medium queue filter and count. Opt into challenging four-fret Medium from the hardest authored track; applies only to affected songs via the existing Apply settings & update review workflow without rediscovery. Existing Medium and other difficulty slots are not regenerated; source files unchanged. Generated tracks need gameplay review. Windows CI/public release validation pending.

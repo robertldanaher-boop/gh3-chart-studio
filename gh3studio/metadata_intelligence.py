@@ -26,6 +26,12 @@ def norm(text):
 def usable(value):
     return norm(value) not in GENERIC and '\ufffd' not in str(value or '') and not norm(value).isdigit()
 
+def missing_required_metadata(metadata):
+    """Same identity gate for inspection and approving human corrections."""
+    placeholders={'','unknown','unknown artist','untitled','untitled song'}
+    return [field for field in ('Name','Artist') if str(metadata.get(field,'') or '').strip().casefold() in placeholders]
+
+
 def identity_key(artist,title):
     return norm(artist),norm(title)
 
@@ -115,7 +121,7 @@ class Ledger:
         try:
             with self.connect() as db:
                 rows=db.execute("SELECT proposed FROM events WHERE source_key=? AND state='human approved' ORDER BY id DESC",(key,)).fetchall()
-            pairs={identity_key(p.get('Artist'),p.get('Name')):p for (raw,) in rows for p in [json.loads(raw)] if all(usable(p.get(k)) for k in FIELDS)}
+            pairs={identity_key(p.get('Artist'),p.get('Name')):p for (raw,) in rows for p in [json.loads(raw)] if not missing_required_metadata(p)}
             if len(pairs)==1:return dict(next(iter(pairs.values())),method='previous human approval for identical chart and audio',automatic=True)
         except (OSError,sqlite3.Error,ValueError):pass
         return None
