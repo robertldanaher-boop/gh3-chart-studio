@@ -7,6 +7,7 @@ from pathlib import Path
 import queue
 import random
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -43,6 +44,42 @@ def load_history(path):
 
 def cache_key(root,python):
     return hashlib.sha256((root/'requirements-windows.lock').read_bytes()+str(python).encode()).hexdigest()
+
+
+def purge_project_bytecode(root):
+    """Discard only project caches before validating changed source files.
+
+    Old portable ZIPs used a single fixed timestamp, so extracting over a
+    previous version could leave bytecode with matching timestamp and size.
+    Never touch dependencies, source files, the collection or exported songs.
+    """
+    removed=0
+    for folder in ('gh3studio','tools','tests'):
+        base=root/folder
+        if base.is_dir():
+            for cache in list(base.rglob('__pycache__')):
+                if cache.is_dir() and not cache.is_symlink():
+                    shutil.rmtree(cache);removed+=1
+    return removed
+
+
+def test_suite_key(root,python,packages):
+    """Fingerprint installed code, tests, dependencies and interpreter.
+
+    Successful tests may be reused only for byte-for-byte unchanged code.
+    Installation and GH3_RUN_TESTS=1 always run the full suite.
+    """
+    digest=hashlib.sha256()
+    paths=[root/'pyproject.toml',root/'requirements-windows.lock',root/'run_app.py']
+    for folder in ('gh3studio','tools','tests'):
+        base=root/folder
+        if base.is_dir():paths.extend(base.rglob('*.py'))
+    for path in sorted((p for p in paths if p.is_file()),key=lambda p:str(p).lower()):
+        digest.update(str(path.relative_to(root)).encode('utf-8'))
+        digest.update(path.read_bytes())
+    digest.update(str(python).encode('utf-8'))
+    digest.update(str(packages).encode('utf-8'))
+    return digest.hexdigest()
 
 
 class Startup:
@@ -143,9 +180,25 @@ class Startup:
                 stamp.write_text(json.dumps({'key':key,'packages':snapshot}))
             else:self.write('Dependency lock and installed versions unchanged: reusing verified setup (no package download).')
             self.durations.append(time.monotonic()-start);start=time.monotonic()
-            self.stage_change(1,'Each completed test appears below. '+('Tests run once during installation; normal launches skip them.' if getattr(self,'install',False) else 'The full test suite still runs every startup.'))
-            env=dict(os.environ,QT_QPA_PLATFORM='offscreen',PYTHONUNBUFFERED='1')
-            self.command([str(python),'-u','-m','pytest','-v','--tb=short','-o','faulthandler_timeout=60'],env)
+            self.stage_change(1,'Verifying the installed version and automated tests.')
+            test_key=test_suite_key(self.root,python,snapshot)
+            test_record=self.root/'.venv'/'startup_tests.json'
+            try:verified=json.loads(test_record.read_text(encoding='utf-8')).get('key')==test_key
+            except (OSError,ValueError,TypeError):verified=False
+            force_tests=getattr(self,'install',False) or os.environ.get('GH3_RUN_TESTS')=='1'
+            if verified and not force_tests:
+                self.write('Full tests already passed for unchanged code and dependencies; reusing verified result. Set GH3_RUN_TESTS=1 to run them again.')
+            else:
+                removed=purge_project_bytecode(self.root)
+                self.write(f'Changed source or requested verification: cleared {removed} project bytecode cache(s).')
+                env=dict(os.environ,QT_QPA_PLATFORM='offscreen',PYTHONUNBUFFERED='1')
+                self.command([str(python),'-u','-m','pytest','-v','--tb=short','-o','faulthandler_timeout=60'],env)
+                # Only stamp after the entire suite succeeds. Any code/dependency
+                # change invalidates it automatically. Atomic replace avoids
+                # trusting an interrupted or partial verification.
+                tmp=test_record.with_suffix('.tmp')
+                tmp.write_text(json.dumps({'key':test_key,'time':time.time()}),encoding='utf-8')
+                tmp.replace(test_record)
             self.durations.append(time.monotonic()-start);start=time.monotonic()
             if getattr(self,'install',False):
                 self.stage_change(2,'Tests passed. Recording the verified installation…')

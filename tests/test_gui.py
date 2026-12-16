@@ -412,6 +412,7 @@ def test_guided_orange_hard_path_and_next_step(tmp_path,app):
     w=Window();assert w.start_guided('orange',chart);wait(w)
     assert w.tabs.currentWidget() is w.adapt
     assert 'Choose Expert or Hard' in w.adapt.next_step.text()
+    w.adapt.open_note_mode.setCurrentIndex(w.adapt.open_note_mode.findData('remove'))
     w.adapt.source.setCurrentText('Hard');w.adapt.create_button.click();wait(w)
     assert w.converted.tracks['Medium']==[Note(0,2),Note(384,3)]
     assert 'Compare tracks' in w.adapt.next_step.text()
@@ -532,7 +533,8 @@ def test_cleaner_metadata_dialog_retains_edits_on_invalid_chart(tmp_path,app,mon
 def test_cleaner_bulk_selection_and_visible_start(tmp_path,app,monkeypatch):
     from test_cleaner import fixture
     from PySide6.QtWidgets import QFileDialog
-    source=tmp_path/'songs';fixture(source/'one');fixture(source/'two')
+    # Distinct songs: identical copies would be treated as duplicates since 0.18.28.
+    source=tmp_path/'songs';fixture(source/'one',{'Name':'One','Artist':'Artist'});fixture(source/'two',{'Name':'Two','Artist':'Artist'})
     bad=fixture(source/'bad');bad.write_text('broken',encoding='utf-8')
     w=Window();w.resize(1024,700);w.show();w.start_guided('clean',str(source));wait(w)
     panel=w.cleaner
@@ -544,6 +546,7 @@ def test_cleaner_bulk_selection_and_visible_start(tmp_path,app,monkeypatch):
     assert panel.export_button.visibleRegion().boundingRect().height()>0
     assert not panel.open_output.isEnabled()
     panel.approve.setChecked(True)
+    # 0.19.7.dev18: Start asks "Export to this folder?" (accepted by conftest); the folder picker opens only on request.
     def unexpected_picker(*args,**kwargs):raise AssertionError('Start must not open a folder picker')
     monkeypatch.setattr(QFileDialog,'getExistingDirectory',unexpected_picker)
     panel.export_button.click();wait(w)
@@ -560,8 +563,8 @@ def test_cleaner_select_all_reports_blocked_and_exports_valid(tmp_path,app,monke
     panel.select_all.click()
     assert all(panel.table.item(i,0).checkState()==Qt.Checked for i in range(2))
     assert '2 checked of 2' in panel.selection_summary.text()
-    assert '1 blocked' in panel.selection_summary.text()
-    assert any('BLOCKED:' in panel.table.item(i,3).text() for i in range(2))
+    assert '1 need action / queued' in panel.selection_summary.text()
+    assert any('Action needed:' in panel.table.item(i,3).text() for i in range(2))
     panel.approve.setChecked(True);panel.output_path.setText(str(source))
     panel.export_button.click()
     assert not w.busy() and 'Cannot start' in panel.status.text()
@@ -583,6 +586,6 @@ def test_cleaner_select_all_reports_blocked_and_exports_valid(tmp_path,app,monke
     from PySide6.QtWidgets import QFileDialog
     report=tmp_path/'scan.txt'
     monkeypatch.setattr(QFileDialog,'getSaveFileName',lambda *a,**kw:(str(report),'Text (*.txt)'))
-    panel.save_report.click()
+    panel.save_report.trigger()
     assert 'ERROR:' in report.read_text(encoding='utf-8') and 'READY' in report.read_text(encoding='utf-8')
     w.close()

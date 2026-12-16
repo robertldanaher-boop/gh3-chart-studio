@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 from gh3studio.model import Song,Note,ChartError
-from gh3studio.editing import remove_orange_to_medium
+from gh3studio.editing import remove_orange_to_medium,prepare_cleanup
 from gh3studio.song_export import prepare_medium,export_song_folder
 from gh3studio.chartio import read_chart,write_chart
 
@@ -31,15 +31,27 @@ def test_song_folder_and_medium_only_review(tmp_path):
     assert prepared.modifiers['Expert']==song.modifiers['Expert']
     assert prepared.tracks['Hard']==song.tracks['Hard']
     audio=tmp_path/'mix.wav';sf.write(audio,np.zeros((4410,2)),44100)
-    dest=tmp_path/'song';details=export_song_folder(prepared,dict(report,medium_export_cleanup=review),dest,audio)
+    dest=tmp_path/'song'
+    # An otherwise valid Medium does not make the rest of the song safe for
+    # GH3: this source still has an open-note marker, a tap marker and a
+    # same-lane Expert sustain overlap. Require full cleanup instead of
+    # publishing a deceptively 'ready' folder.
+    with pytest.raises(ChartError,match='GH3 Wii compatibility review'):
+        export_song_folder(prepared,dict(report,medium_export_cleanup=review),dest,audio)
+    assert not dest.exists()
+    cleaned,full_review=prepare_cleanup(prepared,strip_markers=True,trim_sustains=True)
+    assert not full_review['remaining_errors'],full_review
+    details=export_song_folder(cleaned,dict(report,all_difficulty_cleanup=full_review),dest,audio,clean_all=True)
     assert {'notes.chart','song.ogg','song.ini','validation.json','IMPORT_README.txt'}=={p.name for p in dest.iterdir()}
     reopened=read_chart(dest/'notes.chart')
-    assert reopened.tracks==prepared.tracks
-    for diff in prepared.tracks:assert reopened.modifiers.get(diff,[])==prepared.modifiers.get(diff,[])
+    assert reopened.tracks==cleaned.tracks
+    for diff in cleaned.tracks:assert reopened.modifiers.get(diff,[])==cleaned.modifiers.get(diff,[])
     assert sf.info(dest/'song.ogg').frames==4410
     assert details['folder_checks']['medium_orange_gems']==0
+    assert not details['gh3_audit']['errors']
     assert 'name = A song' in (dest/'song.ini').read_text()
-    with pytest.raises(ChartError,match='already exists'):export_song_folder(prepared,report,dest,audio)
+    with pytest.raises(ChartError,match='already exists'):
+        export_song_folder(cleaned,report,dest,audio,clean_all=True)
 
 
 def test_failed_audio_export_rolls_back(tmp_path):

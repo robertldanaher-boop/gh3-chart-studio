@@ -2,7 +2,7 @@
 from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt,QPoint
-from PySide6.QtWidgets import QFileDialog,QDialogButtonBox
+from PySide6.QtWidgets import QFileDialog,QDialogButtonBox,QLabel
 from gh3studio.gui import Window
 from gh3studio.chartio import read_chart,write_chart
 from gh3studio.model import Song,Note
@@ -14,7 +14,14 @@ def test_home_only_offers_essential_goals_and_reserve_is_reversible(app):
     w=Window();w.show();app.processEvents()
     assert set(w.welcome.actions)=={'clean','orange'}
     assert [w.tabs.tabText(i) for i in range(w.tabs.count()) if w.tabs.isTabVisible(i)]==['Home','Prepare songs','Clean only']
+    w.welcome.actions['orange'].click();assert w.tabs.currentWidget() is w.adapt
+    assert 'Prepare songs' in w.welcome.actions['orange'].text()
+    assert 'Automatic Medium + Easy' in w.adapt.bulk.bulk_source_hint.text()
+    assert 'PREPARE SONGS' in w.adapt.bulk.workflow_heading.findChildren(QLabel)[0].text()
     w.welcome.actions['clean'].click();assert w.tabs.currentWidget() is w.cleaner
+    assert 'Clean only' in w.welcome.actions['clean'].text()
+    assert 'CLEAN ONLY' in w.cleaner.workflow_heading.findChildren(QLabel)[0].text()
+    assert w.adapt.bulk.four_fret and not w.cleaner.four_fret
     w.open_reserved(w.library);assert w.tabs.currentWidget() is w.library and w.tabs.isTabVisible(w.tabs.indexOf(w.library))
     w.hide_reserved();assert w.tabs.currentWidget() is w.welcome
     assert all(not w.tabs.isTabVisible(w.tabs.indexOf(p)) for p in w.reserved)
@@ -55,6 +62,49 @@ def test_guided_medium_preserves_sustain_and_compares_exact_source(tmp_path,app)
     assert exported.tracks['Hard']==source.tracks['Hard'] and exported.tracks['Expert']==source.tracks['Expert']
     assert exported.tracks['Medium']==medium and (tmp_path/'output'/'song.ogg').is_file()
     assert w.adapt.open_output.isEnabled() and 'Export complete' in w.adapt.next_step.text()
+    w.close()
+
+
+def test_desktop_root_exports_on_desktop_without_overwriting_source(tmp_path,app):
+    desktop=tmp_path/'Desktop'
+    source=fixture(desktop/'Puppetz 1'/'Tier 1'/'Artist - Song')
+    w=Window()
+    w.start_guided('clean',desktop);wait(w)
+    panel=w.cleaner
+    dest=desktop/'GH3 Cleaned Output'/'Desktop'
+    assert Path(panel.output_path.text())==dest
+    assert panel.default_export_destination()==dest
+    panel.approve.setChecked(True)
+    panel.export_button.click();wait(w)
+    assert (dest/'Artist - Song †'/'notes.chart').exists()
+    assert (dest/'cleanup_summary.json').exists()
+    assert source.exists()
+    panel.scan(desktop);wait(w)
+    assert len(panel.rows)==1  # generated GH3 output never becomes source
+    w.close()
+
+
+def test_collection_exports_are_nested_under_parent_pack_name(tmp_path,app):
+    pack=tmp_path/'Puppetz 1'
+    fixture(pack/'Tier 1'/'Artist - Song')
+    w=Window()
+    w.start_guided('clean',pack);wait(w)
+    panel=w.cleaner
+    expected=tmp_path/'GH3 Cleaned Output'/'Puppetz 1'
+    assert Path(panel.output_path.text())==expected
+    assert panel.default_export_destination()==expected
+    panel.approve.setChecked(True)
+    panel.export_button.click();wait(w)
+    assert (expected/'Artist - Song †'/'notes.chart').exists()
+    assert (expected/'cleanup_summary.json').exists()
+    # Choosing another pack doesn't co-mingle the two sets of exports.
+    second=tmp_path/'Puppetz 2'
+    fixture(second/'Bonus Songs'/'Artist - Song')
+    panel.scan(second);wait(w)
+    assert Path(panel.output_path.text())==tmp_path/'GH3 Cleaned Output'/'Puppetz 2'
+    assert (expected/'Artist - Song †'/'notes.chart').exists()
+    panel.output_path.setText(str(tmp_path/'Custom Export'))
+    assert Path(panel.output_path.text())==tmp_path/'Custom Export'
     w.close()
 
 
@@ -150,11 +200,33 @@ def test_collection_source_hint_wraps_without_widening_hidden_or_active_page(app
 
 def test_shared_prepare_toolbar_replaces_duplicate_folder_picker(app):
     w=Window();w.show();w.welcome.actions['orange'].click();app.processEvents()
-    assert w.welcome.actions['orange'].text()=='Prepare my songs'
+    assert w.welcome.actions['orange'].text().startswith('Prepare songs')
     for mode in (0,1):
         w.adapt.mode.setCurrentIndex(mode);app.processEvents()
         for button in (w.adapt.open_button,w.adapt.folder_button):
             assert button.visibleRegion().boundingRect()==button.rect()
         assert not w.adapt.bulk.scan_button.isVisible()
     assert 'Prepare && export' in w.adapt.bulk.export_button.text()
+    w.close()
+
+
+def test_single_prepare_open_only_and_policy_invalidates_output(tmp_path,app):
+    source=Song(metadata={'Name':'Open Study','Artist':'Fixture'},tracks={'Expert':[]},
+        modifiers={'Expert':[(0,'N 7 0'),(48,'N 7 24')]})
+    chart=tmp_path/'open.chart';write_chart(source,chart)
+    before=chart.read_bytes()
+    w=Window();w.show();w.start_guided('orange',chart);wait(w)
+    assert w.song is not None
+    w.adapt.open_note_mode.setCurrentIndex(w.adapt.open_note_mode.findData('remove'))
+    assert not w.adapt.create_button.isEnabled()
+    w.adapt.open_note_mode.setCurrentIndex(w.adapt.open_note_mode.findData('hopo'))
+    assert w.adapt.source.currentText()=='Expert' and w.adapt.create_button.isEnabled()
+    w.adapt.create_button.click();wait(w)
+    assert w.report['open_note_mode']=='hopo'
+    assert w.converted.tracks['Medium']==[Note(0,0),Note(48,1,24)]
+    assert w.song.tracks['Expert']==[] and chart.read_bytes()==before
+    w.adapt.open_note_mode.setCurrentIndex(w.adapt.open_note_mode.findData('green'))
+    assert w.converted is None and not w.adapt.export_button.isEnabled()
+    w.adapt.create_button.click();wait(w)
+    assert w.converted.tracks['Medium']==[Note(0,0),Note(48,0,24)]
     w.close()

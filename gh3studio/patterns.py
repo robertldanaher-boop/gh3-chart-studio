@@ -27,6 +27,7 @@ def extract(song,difficulty,cancelled=lambda:False):
     for tick,ns in groups(song.tracks.get(difficulty,[])):
         windows.setdefault(tick//(song.resolution*WINDOW_BEATS),[]).append((tick,ns))
     output=[]
+    clock=song.seconds_clock()
     for window,events in sorted(windows.items()):
         if cancelled(): raise ChartError('Cancelled')
         start=window*song.resolution*WINDOW_BEATS
@@ -43,7 +44,7 @@ def extract(song,difficulty,cancelled=lambda:False):
         repeats=Counter(tuple(token['lanes']) for token in tokens)
         repeat_ratio=max(repeats.values())/count
         hopo=sum(len(events[i][1])==1 and centers[i]!=centers[i-1] and 0<events[i][0]-events[i-1][0]<=song.resolution/3 for i in range(1,count))/max(1,count-1)
-        seconds=song.seconds(end)-song.seconds(start)
+        seconds=clock(end)-clock(start)
         rate=count/WINDOW_BEATS
         category=('Sustained passage' if sustain_ratio>=0.6 else
                   'Alternating chord pattern' if chord_ratio>=0.5 else

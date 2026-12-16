@@ -29,9 +29,9 @@ class EditHighway(Highway):
         return tick,lane
 
     def hit(self,pos):
-        song=self.editor.session.song; diff=self.editor.difficulty.currentText()
+        song=self.editor.session.song; diff=self.editor.difficulty.currentText(); seconds=song.seconds_clock()
         for note in reversed(song.tracks.get(diff,[])):
-            x,tail,y=self.note_geometry((song.seconds(note.tick),song.seconds(note.tick+note.length),note.lane,False))
+            x,tail,y=self.note_geometry((seconds(note.tick),seconds(note.tick+note.length),note.lane,False))
             if abs(pos.y()-y)<=12:
                 if abs(pos.x()-x)<=10:return note,'move'
                 if note.length and abs(pos.x()-tail)<=12:return note,'resize'
@@ -82,10 +82,10 @@ class EditHighway(Highway):
         if self.lane_count()==5:self.notes=original+[(1e20,1e20,4,False)]
         super().paintEvent(event);self.notes=original
         p=QPainter(self);p.setPen(QPen(QColor('#ffffff'),2))
-        song=self.editor.session.song
+        song=self.editor.session.song; seconds=song.seconds_clock()
         for phrase in song.phrases.get(self.editor.difficulty.currentText(),[]):
             if phrase.kind!=2:continue
-            x,tail,_=self.note_geometry((song.seconds(phrase.tick),song.seconds(phrase.tick+phrase.length),0,False))
+            x,tail,_=self.note_geometry((seconds(phrase.tick),seconds(phrase.tick+phrase.length),0,False))
             if tail>=40 and x<=self.width():
                 p.fillRect(int(max(40,x)),22,int(max(1,min(self.width(),tail)-max(40,x))),5,QColor('#b789ff'))
         for note in self.notes:
@@ -93,7 +93,7 @@ class EditHighway(Highway):
             if tail>x and 40<=tail<=self.width():p.drawRect(int(tail)-4,int(y)-5,8,10)
         if self.ghost:
             tick,lane,length=self.ghost
-            x,tail,y=self.note_geometry((song.seconds(tick),song.seconds(tick+length),lane,False))
+            x,tail,y=self.note_geometry((seconds(tick),seconds(tick+length),lane,False))
             p.setPen(QPen(QColor('#ffffff'),2,Qt.DashLine));p.drawLine(int(x),int(y),int(tail),int(y));p.drawEllipse(int(x)-9,int(y)-9,18,18)
         p.end()
 
@@ -108,7 +108,8 @@ class ChartEditorDialog(QDialog):
         play=QPushButton('Play / pause');play.clicked.connect(panel.toggle);row.addWidget(play)
         self.follow=QCheckBox('Follow audio');self.follow.setChecked(True);row.addWidget(self.follow)
         self.view=EditHighway(self);layout.addWidget(self.view,1)
-        self.seek=QSlider(Qt.Horizontal);self.seek.setRange(0,max(panel.player.duration(),int(max((self.session.song.seconds(n.tick+n.length) for ns in self.session.song.tracks.values() for n in ns),default=0)*1000)+6000));layout.addWidget(self.seek);self.seek.sliderMoved.connect(self.seek_to)
+        seconds=self.session.song.seconds_clock()
+        self.seek=QSlider(Qt.Horizontal);self.seek.setRange(0,max(panel.player.duration(),int(max((seconds(n.tick+n.length) for ns in self.session.song.tracks.values() for n in ns),default=0)*1000)+6000));layout.addWidget(self.seek);self.seek.sliderMoved.connect(self.seek_to)
         self.status=QLabel('HOPO edits use TheGHOST measure 2.95 and require a starting strum. Purple bars indicate star power.');self.status.setWordWrap(True);layout.addWidget(self.status)
         row=QHBoxLayout();layout.addLayout(row)
         for label,callback in [('Undo',self.undo),('Redo',self.redo),('Export edited song…',self.export),('Close editor',self.reject)]:

@@ -249,3 +249,39 @@ def test_gui_offers_skip_only_when_some_songs_can_export(tmp_path):
     assert panel.skip_button.isHidden() and 'None of the checked songs' in panel.status.text()
     assert not (tmp_path / 'out').exists()
     w.close(); app.processEvents()
+
+
+# ---- explicit, opt-in GH3-compatibility cleanup ---------------------------
+def test_sysex_requires_review_and_preserves_midi_timing(tmp_path):
+    path = write_mid(tmp_path/'sysex.mid', [('PART GUITAR', [
+        mido.Message('sysex', data=(0x50, 0x53, 0, 0, 1, 0), time=0),
+        on(96, 96), off(96, 96),
+    ])])
+    with pytest.raises(ChartError, match='SysEx'):
+        read_midi(path)
+    song = read_midi(path, strip_guitar_sysex=True)
+    assert [(n.tick, n.lane, n.length) for n in song.tracks['Expert']] == [(96, 0, 96)]
+    assert song.tempos[0][0] == 0
+    assert any('Reviewed SysEx cleanup: removed 1' in w for w in song.warnings)
+
+
+def test_odd_meter_review_preserves_note_ticks_and_tempo(tmp_path):
+    source = tmp_path/'pack'
+    path = fixture(source/'odd', metadata={'Name': 'Odd', 'Artist': 'A'})
+    original = read_chart(path)
+    original.signatures = [(0,4,4), (768,7,8), (1536,15,16), (2304,3,8)]
+    write_chart(original,path)
+    assert 'no exact x/4 equivalent' in ' '.join(inspect_chart(path)['errors'])
+    row = inspect_chart(path,neutralize_odd_meters=True)
+    assert not row['errors'],row['errors']
+    assert row['song'].signatures == [(0,4,4), (768,4,4), (1536,4,4), (2304,4,4)]
+    assert row['song'].tempos == original.tempos
+    # Cleanup can shorten unrelated invalid sustains; the meter option must not move playable note onsets.
+    assert {d:[(n.tick,n.lane) for n in notes] for d,notes in row['song'].tracks.items()} == {d:[(n.tick,n.lane) for n in notes] for d,notes in original.tracks.items()}
+    assert len([x for x in row['changes'] if x['action']=='neutralize unsupported meter to 4/4']) == 3
+    results = export_cleaned([row], tmp_path/'out', source)
+    assert results[0]['status']=='exported',results
+    reread = read_chart(Path(results[0]['folder'])/'notes.chart')
+    assert reread.tracks == row['song'].tracks
+    assert reread.tempos == original.tempos
+    assert all(d==4 for _,_,d in reread.signatures)

@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt,QUrl,QTimer
 from PySide6.QtMultimedia import QMediaPlayer,QAudioOutput,QMediaDevices
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QComboBox,
     QDoubleSpinBox,QPushButton,QCheckBox,QSlider,QScrollArea,QWidget)
-from .playback import Highway
+from .playback import GameHighway,add_timing_controls
 from .synchronization import normalize
 from .window_fit import fit_size
 
@@ -29,7 +29,7 @@ class SynchronizationDialog(QDialog):
         self.mode.addItems(['Choose timing interpretation…','Use song.ini delay','Use chart Offset × 1000 as notes shift','Use opposite chart Offset as notes shift','Custom total shift (including any offsets)'])
         layout.addWidget(self.mode)
         line=QHBoxLayout();layout.addLayout(line);line.addWidget(QLabel('Total notes shift (ms)'))
-        self.shift=QDoubleSpinBox();self.shift.setRange(-60000,60000);self.shift.setDecimals(3);self.shift.setSingleStep(10);self.shift.setEnabled(False);line.addWidget(self.shift)
+        self.shift=QDoubleSpinBox();self.shift.setRange(-60000,60000);self.shift.setDecimals(3);self.shift.setSingleStep(1);self.shift.setEnabled(False);line.addWidget(self.shift)
         label('2 · Listen and compare near the beginning, middle and end. A constant shift cannot repair drift or a different recording.')
         self.difficulty=QComboBox();self.difficulty.addItems([d for d in ('Expert','Hard','Medium','Easy') if self.song.tracks.get(d)]);layout.addWidget(self.difficulty)
         self.player=QMediaPlayer(self);self.output=QAudioOutput(self);self.player.setAudioOutput(self.output);self.output.setVolume(.7)
@@ -41,13 +41,14 @@ class SynchronizationDialog(QDialog):
         for i,device in enumerate(devices):
             if device.id()==default.id():self.devices.setCurrentIndex(i)
         self.devices.currentIndexChanged.connect(self.select_device);self.select_device();label('Audio output');layout.addWidget(self.devices)
-        self.highway=Highway();self.highway.setMinimumHeight(140);self.highway.highlight=False;layout.addWidget(self.highway)
+        self.highway=GameHighway();self.highway.setMinimumHeight(220);self.highway.highlight=False;layout.addWidget(self.highway)
         self.seek=QSlider(Qt.Horizontal);self.seek.setRange(0,0);self.seek.sliderMoved.connect(self.player.setPosition);layout.addWidget(self.seek)
         line=QHBoxLayout();layout.addLayout(line)
         self.play=QPushButton('Play / pause');self.play.clicked.connect(self.toggle);line.addWidget(self.play)
         stop=QPushButton('Stop');stop.clicked.connect(self.player.stop);line.addWidget(stop)
         self.clock=QLabel('0.0 s');line.addWidget(self.clock)
         volume=QSlider(Qt.Horizontal);volume.setRange(0,100);volume.setValue(70);volume.valueChanged.connect(lambda v:self.output.setVolume(v/100));line.addWidget(QLabel('Volume'));line.addWidget(volume)
+        self.speed=add_timing_controls(layout,self.player,self.highway,self.shift)
         self.media_status=label('Preview uses the original recording clock. Export may add a shared lead-in; no source audio is trimmed.')
         self.outcome=label('Choose a timing interpretation to see the proposed export changes.')
         self.anchor_confirm=QCheckBox('Keep existing BPM map; discard editor anchors')
@@ -88,7 +89,7 @@ class SynchronizationDialog(QDialog):
     def stop_media(self,*args):
         self.timer.stop();self.player.stop();self.player.setSource(QUrl())
     def position_changed(self,value):
-        self.highway.position=value/1000;self.highway.update();self.clock.setText(f'{value/1000:.1f} s')
+        self.highway.position=value/1000;self.highway.update();self.clock.setText(f'{value/1000:.3f} s')
         if not self.seek.isSliderDown():self.seek.setValue(value)
     def mode_changed(self,index):
         values=self.row['sync_values'];self.shift.setEnabled(index==4)
@@ -100,7 +101,9 @@ class SynchronizationDialog(QDialog):
             self.shift.setValue(value)
         self.changed()
     def preview_notes(self,*args):
-        self.highway.notes=[(self.song.seconds(n.tick),self.song.seconds(n.tick+n.length),n.lane,False)
+        seconds=self.song.seconds_clock()
+        self.highway.difficulty=self.difficulty.currentText()
+        self.highway.notes=[(seconds(n.tick),seconds(n.tick+n.length),n.lane,False)
                             for n in self.song.tracks.get(self.difficulty.currentText(),[])]
         self.highway.shift=self.shift.value()/1000;self.highway.update()
     def changed(self,*args):

@@ -11,6 +11,35 @@ import sys
 import threading
 
 import pytest
+import tempfile
+from pathlib import Path
+
+# Set before test collection, so imports and spawned workers are isolated too.
+_test_data = tempfile.TemporaryDirectory(prefix='gh3studio-pytest-')
+_original_data_env = {key: os.environ.get(key) for key in ('LOCALAPPDATA', 'APPDATA', 'XDG_CACHE_HOME')}
+for _key in _original_data_env:
+    _folder = Path(_test_data.name) / _key
+    _folder.mkdir()
+    os.environ[_key] = str(_folder)
+
+# QSettings uses the Windows registry by default; keep default app settings in
+# the same temporary test root as logs and checkpoints instead.
+try:
+    from PySide6.QtCore import QSettings
+except ImportError:
+    QSettings=None
+if QSettings is not None:
+    QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+    for scope in (QSettings.Scope.UserScope,QSettings.Scope.SystemScope):
+        QSettings.setPath(QSettings.Format.IniFormat,scope,str(Path(_test_data.name)/'qt-settings'))
+
+def pytest_unconfigure(config):
+    for key, value in _original_data_env.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    _test_data.cleanup()
 
 HANG_LIMIT_SECONDS = float(os.environ.get("GH3_TEST_HANG_LIMIT", "150"))
 
@@ -70,3 +99,17 @@ def _dispose_closed_qt_windows():
     app.processEvents()
     gc.collect()
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def pytest_configure(config):
+    config.addinivalue_line('markers','real_export_prompt: show the real "Export to this folder?" prompt instead of accepting it')
+
+
+@pytest.fixture(autouse=True)
+def _accept_suggested_export_folder(request, monkeypatch):
+    """Since 0.19.7.dev18 every export asks where to save first (a modal prompt).
+    Tests accept the suggested folder unless marked real_export_prompt."""
+    module = sys.modules.get('gh3studio.cleaner_gui')
+    if module is not None and request.node.get_closest_marker('real_export_prompt') is None:
+        monkeypatch.setattr(module.CleanerPanel, 'confirm_export_destination', lambda self, output, rows: output)
+    yield

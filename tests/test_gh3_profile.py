@@ -6,8 +6,8 @@ def test_events_keep_sections_and_end_only():
     events = [(0, 'section Intro'), (10, 'lyric Hel-'), (11, 'phrase_start'), (12, 'phrase_end'),
               (20, 'crowd_clap'), (30, '[section Verse]'), (35, 'prc_chorus_1'), (40, 'music_start'), (99, 'end')]
     kept, removed = lean_events(events)
-    assert kept == [(0, 'section Intro'), (30, '[section Verse]'), (35, 'prc_chorus_1'), (99, 'end')]
-    assert removed == {'crowd': 1, 'lyric': 1, 'music': 1, 'phrase': 2}
+    assert kept == [(0, 'section Intro'), (30, 'section Verse'), (99, 'end')]
+    assert removed == {'crowd': 1, 'lyric': 1, 'music': 1, 'phrase': 2, 'prc': 1}
 
 
 def test_chart_header_keeps_identity_and_timing():
@@ -25,8 +25,8 @@ def test_song_ini_drops_other_instruments():
               'five_lane_drums': 'False', 'video_start_time': '0', 'icon': 'rb', 'loading_phrase': 'x',
               'preview_start_time': '1000', 'delay': '0', 'song_length': '1000', 'hopo_frequency': '170', 'Charter': 'C'}
     kept, removed = lean_ini(values)
-    assert set(kept) == {'name', 'artist', 'diff_guitar', 'preview_start_time', 'delay', 'song_length', 'hopo_frequency', 'Charter'}
-    assert {'diff_drums', 'pro_drums', 'diff_vocals', 'diff_keys', 'diff_bass', 'diff_guitarghl', 'icon'} <= set(removed)
+    assert set(kept) == {'name', 'artist', 'preview_start_time', 'delay', 'song_length', 'Charter'}
+    assert {'diff_drums', 'pro_drums', 'diff_vocals', 'diff_keys', 'diff_bass', 'diff_guitarghl', 'icon', 'diff_guitar', 'hopo_frequency'} <= set(removed)
 
 
 def test_omitted_sections_listed():
@@ -63,3 +63,55 @@ def test_full_export_is_guitar_only_and_lean(tmp_path):
     assert lean['instrument_sections_omitted'] == ['ExpertDrums']
     assert lean['events_removed'] == {'lyric': 1, 'phrase': 1}
     assert 'diff_drums' in lean['song_ini_keys_removed'] and 'DrumStream' in lean['chart_song_keys_removed']
+
+
+def test_theghost_profile_strips_unsupported_events_and_avoids_escaped_quotes():
+    from gh3studio.gh3_profile import lean_events
+    kept,removed=lean_events([(0, 'section_intro'),(10,'prc_verse'),(20,'[section Guitar "Solo"]'),(30,'lyric hey'),(50,'end')])
+    assert kept == [(0,'section intro'),(20,"section Guitar 'Solo'"),(50,'end')]
+    assert removed == {'prc':1,'lyric':1}
+
+
+def test_gh3_audit_rejects_unsupported_content_and_orange_medium():
+    from gh3studio.gh3_profile import audit_gh3_chart
+    from gh3studio.model import Song,Note
+    song=Song(tracks={'Medium':[Note(0,4), Note(96,0)]},
+              modifiers={'Medium':[(0,'N 6 0')]},events=[(0,'prc_intro')])
+    problems='; '.join(audit_gh3_chart(song)['errors'])
+    assert 'ORANGE IS PROHIBITED IN MEDIUM' in problems
+    assert 'unsupported gameplay marker' in problems
+    assert 'noncanonical GH3 global event' in problems
+    song.tracks['Medium']=[Note(0,0),Note(96,1)]
+    song.modifiers={'Medium':[(96,'N 5 0')]}
+    song.events=[(0,'section Intro')]
+    assert not audit_gh3_chart(song)['errors']
+
+
+def test_gh3_audit_blocks_documented_note_freeze_risk():
+    from gh3studio.gh3_profile import audit_gh3_chart
+    from gh3studio.model import Song,Note
+    song=Song(tracks={'Expert':[Note(n*96,n%5) for n in range(3501)]})
+    assert any('3501 fret gems' in problem for problem in audit_gh3_chart(song)['errors'])
+    song.tracks['Expert']=song.tracks['Expert'][:3100]
+    result=audit_gh3_chart(song)
+    assert not result['errors']
+    assert any('approaches' in w for w in result['warnings'])
+
+
+def test_gh3_folder_export_does_not_write_midi_even_after_replacement(tmp_path):
+    import pytest
+    sf=pytest.importorskip('soundfile')
+    import numpy as np
+    from gh3studio.model import Song,Note
+    from gh3studio.song_export import export_song_folder
+    chart=Song(metadata={'Name':'Song','Artist':'Band'},tracks={'Medium':[Note(0,0),Note(192,1)]})
+    audio=tmp_path/'original.wav'
+    sf.write(audio,np.zeros(44100),44100)
+    dest=tmp_path/'out'
+    export_song_folder(chart,{},dest,audio)
+    assert (dest/'notes.chart').is_file() and (dest/'song.ogg').is_file()
+    assert not (dest/'notes.mid').exists()
+    # Legacy exports may have stale generated MID: replacement must not keep it.
+    (dest/'notes.mid').write_bytes(b'old MIDI artifact')
+    export_song_folder(chart,{},dest,audio,overwrite=True)
+    assert not (dest/'notes.mid').exists()

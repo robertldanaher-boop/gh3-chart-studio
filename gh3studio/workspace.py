@@ -40,9 +40,14 @@ class AdaptPanel(QWidget):
         row.addWidget(QLabel('Copy from'));self.source=QComboBox();self.source.setMinimumContentsLength(7);row.addWidget(self.source)
         arrow=QLabel('→  Medium · Green / Red / Yellow / Blue');arrow.setWordWrap(True);row.addWidget(arrow,1)
         self.create_button=QPushButton('Prepare song');primary(self.create_button);self.create_button.clicked.connect(self.create_medium);row.addWidget(self.create_button)
-        self.preserve=QCheckBox('Keep Orange sustains on playable frets');self.preserve.setChecked(True)
+        self.preserve=QCheckBox('Keep Orange sustains (legacy modes)');self.preserve.setChecked(True)
         self.preserve.setToolTip('Use repeatable random placement among suitable frets. Orange taps are removed; sustain conflicts are reported before export.')
         self.body.addWidget(self.preserve)
+        from .editing import OPEN_NOTE_CHOICES
+        self.open_note_mode=QComboBox()
+        for label,value in OPEN_NOTE_CHOICES:self.open_note_mode.addItem(label,value)
+        self.body.addWidget(QLabel('Note replacement policy'));self.body.addWidget(self.open_note_mode)
+        self.open_note_mode.currentIndexChanged.connect(self.open_note_setting_changed)
         self.summary=QLabel('Choose a chart to see its available source difficulties.');self.summary.setWordWrap(True);self.summary.setObjectName('muted');self.body.addWidget(self.summary)
         self.preview_host=QVBoxLayout();self.body.addLayout(self.preview_host,1)
         self.next_step=QLabel('Choose an existing .chart or game-chart MIDI file to begin.');self.next_step.setWordWrap(True);self.next_step.setObjectName('nextStep');outer.addWidget(self.next_step)
@@ -79,23 +84,35 @@ class AdaptPanel(QWidget):
         self.owner.playback.set_chart(self.owner.song,self.source.currentText())
     def review_output(self):
         if not self.owner.busy() and self.owner.converted:self.owner.playback.set_chart(self.owner.converted,'Medium')
+    def open_note_setting_changed(self,*args):
+        if self.owner.busy():return
+        self.update_sources()
+        if self.owner.converted is not None:self.owner.invalidate()
+        else:self.update_state()
+    def update_sources(self):
+        from .editing import open_note_marker
+        song=self.owner.song;old=self.source.currentText()
+        include_opens=self.open_note_mode.currentData()!='remove'
+        self.source.blockSignals(True);self.source.clear()
+        self.source.addItems([d for d in ('Expert','Hard') if song and (song.tracks.get(d) or
+            (include_opens and any(open_note_marker(m) for _,m in song.modifiers.get(d,[]))))])
+        if old in [self.source.itemText(i) for i in range(self.source.count())]:self.source.setCurrentText(old)
+        self.source.blockSignals(False)
     def create_medium(self):
         if self.owner.busy() or not self.owner.song or not self.source.currentText():return
         self.owner.goal='orange';self.owner.playback.orange_sustains.setChecked(self.preserve.isChecked())
-        self.owner.playback.remove_orange(source=(self.owner.song,self.source.currentText()))
+        self.owner.playback.remove_orange(source=(self.owner.song,self.source.currentText()),open_note_mode=self.open_note_mode.currentData())
     def update_state(self):
         song=self.owner.song;busy=self.owner.busy();
         self.mode.setEnabled(not busy);self.folder_button.setEnabled(not busy)
         output=self.owner.converted;report=self.owner.report or {}
         if self.loaded_song is not song:
-            self.loaded_song=song;self.source.blockSignals(True);self.source.clear()
-            self.source.addItems([d for d in ('Expert','Hard') if song and song.tracks.get(d)])
-            self.source.blockSignals(False)
+            self.loaded_song=song;self.update_sources()
         if song:
             self.identity.setText(song.metadata.get('Name','Untitled')+'  •  '+song.metadata.get('Artist','Unknown artist'))
             self.identity.setToolTip(str(self.owner.path or ''))
         else:self.identity.setText('No chart selected')
-        for widget in (self.open_button,self.source,self.preserve):widget.setEnabled(not busy)
+        for widget in (self.open_button,self.source,self.preserve,self.open_note_mode):widget.setEnabled(not busy)
         self.create_button.setEnabled(not busy and self.source.count()>0)
         self.restore_button.setEnabled(not busy and song is not None)
         self.export_button.setEnabled(not busy and output is not None)
@@ -113,4 +130,4 @@ class AdaptPanel(QWidget):
         elif song:
             self.summary.setText('Original files stay untouched. All difficulties are cleaned; sustain repairs are reported. No automatic density reduction.')
             self.next_step.setText('Choose Expert or Hard, then Prepare song.' if self.source.count() else
-                'This chart has no Expert or Hard notes. Use Clean songs to prepare its existing difficulties.')
+                'No playable Expert or Hard notes for this setting. Choose open-note replacement if the source contains opens, or use Clean only.')
