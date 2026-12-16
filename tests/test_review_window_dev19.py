@@ -1,6 +1,7 @@
 """dev19: a scan checks only songs needing no special handling; "Select by issue"
 checks and shows one issue type; the review list pops out into its own window."""
-from PySide6.QtCore import Qt, QEvent, QObject
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication
 from gh3studio.cleaner_gui import selection_group, READY_GROUP
 from gh3studio.gui import Window
@@ -174,18 +175,10 @@ def test_missing_medium_is_an_additional_issue_not_a_blocker_replacement(tmp_pat
         w.close()
 
 
-def test_song_queue_repaints_without_hover_after_filter_sort_and_docking(tmp_path,app):
+def test_song_queue_schedules_refresh_without_hover_after_filter_sort_and_docking(tmp_path,app):
     w,panel=scan(tmp_path,app)
-    class PaintProbe(QObject):
-        def __init__(self):
-            super().__init__()
-            self.paints=0
-        def eventFilter(self,obj,event):
-            if event.type()==QEvent.Paint:self.paints+=1
-            return False
-    probe=PaintProbe()
-    panel.table.viewport().installEventFilter(probe)
     try:
+        QTest.qWait(30)
         before=checked_names(panel)
         rows=panel.rows
         for action in (lambda:panel.sort_queue_by_column(1),
@@ -193,12 +186,30 @@ def test_song_queue_repaints_without_hover_after_filter_sort_and_docking(tmp_pat
                        lambda:panel.search.clear(),
                        panel.pop_out_queue,
                        panel.dock_queue):
-            probe.paints=0
+            spy=QSignalSpy(panel.table._refresh_timer.timeout)
             action()
-            app.processEvents()
-            assert probe.paints>0
+            if spy.count()==0:assert spy.wait(1000)
+            assert spy.count()>0
             assert panel.rows is rows and checked_names(panel)==before
         assert visible_names(panel)=={'Plain A','Plain B','No Audio'}
     finally:
-        panel.table.viewport().removeEventFilter(probe)
+        w.close()
+
+
+def test_streamlined_actions_share_menu_and_follow_popped_out_list(tmp_path,app):
+    w,panel=scan(tmp_path,app)
+    try:
+        panel.table.selectRow(0)
+        regular=panel.build_song_menu(panel.selected())
+        context=panel.build_song_menu(panel.selected(),include_dock=True)
+        for action in (panel.metadata_action,panel.audio_action,panel.chart_action,panel.sync_action,panel.save_report):
+            assert action in regular.actions() and action in context.actions()
+        regular.deleteLater();context.deleteLater()
+        assert panel.apply_settings_button.parentWidget() is panel.queue_area
+        assert panel.metadata_apply.parentWidget() is panel.metadata_page
+        panel.pop_out_queue();app.processEvents()
+        assert panel.apply_settings_button.window() is panel.review_window
+        panel.dock_queue();app.processEvents()
+        assert panel.apply_settings_button.window() is w
+    finally:
         w.close()

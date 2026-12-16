@@ -586,6 +586,6 @@ def test_cleaner_select_all_reports_blocked_and_exports_valid(tmp_path,app,monke
     from PySide6.QtWidgets import QFileDialog
     report=tmp_path/'scan.txt'
     monkeypatch.setattr(QFileDialog,'getSaveFileName',lambda *a,**kw:(str(report),'Text (*.txt)'))
-    panel.save_report.click()
+    panel.save_report.trigger()
     assert 'ERROR:' in report.read_text(encoding='utf-8') and 'READY' in report.read_text(encoding='utf-8')
     w.close()

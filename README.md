@@ -1,4 +1,6 @@
-# GH3 Chart Studio 0.19.7.dev24 (review branch) — Wii chart workshop
+# GH3 Chart Studio 0.19.7.dev25 (review branch) — Wii chart workshop
+
+**Review workflow:** Apply settings from the Song List header, use Song actions or right-click for per-song tools, and use the Metadata review tab for batch metadata corrections and online lookup.
 
 **Missing Medium in Clean:** Flagged in the song list; choose Missing Medium in Select by issue or the queue filter and opt in to generating a challenging four-fret track from the hardest authored difficulty. Apply settings to review before export. Authored Medium is never regenerated.
 

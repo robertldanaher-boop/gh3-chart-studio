@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 from PySide6.QtCore import Qt, QUrl, QTimer
-from PySide6.QtGui import QDesktopServices,QColor,QBrush
+from PySide6.QtGui import QDesktopServices,QColor,QBrush,QAction
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,QTableWidgetItem,QTextEdit,QCheckBox,QFileDialog,QDialog,QFormLayout,QLineEdit,QDialogButtonBox,QScrollArea,QSplitter,QHeaderView,QComboBox,QTabWidget,QSizePolicy,QMenu)
 from .cleaner import PROCESS_MIN_SONGS,reinspect_collection,scan_charts,discover_charts,inspect_groups,inspect_chart,export_cleaned,normalize_source_roots,mark_duplicates,export_destinations,audio_plan,planned_song_info_changes
 from .model import ChartError
@@ -200,7 +200,7 @@ class CleanerPanel(QWidget):
         self.apply_settings_button=QPushButton('Apply settings & update review')
         self.apply_settings_button.setToolTip('Apply all changed chart settings in one operation. No new folder search.')
         self.apply_settings_button.clicked.connect(self.apply_settings)
-        self.apply_settings_button.setEnabled(False);content.addWidget(self.apply_settings_button)
+        self.apply_settings_button.setEnabled(False)
         row=QHBoxLayout();content.addLayout(row)
         self.scan_button=QPushButton('Choose song collection / parent folder…');self.scan_button.clicked.connect(self.browse);row.addWidget(self.scan_button)
         self.source_label=QLabel('Select the top-level collection folder; all nested song subfolders are searched.' if four_fret else 'Drop a parent collection folder here; nested subfolders are scanned recursively.');self.source_label.setObjectName('muted');self.source_label.setWordWrap(True);row.addWidget(self.source_label,1)
@@ -219,6 +219,11 @@ class CleanerPanel(QWidget):
         header=QHBoxLayout();queue.addLayout(header)
         title=QLabel('Song List');title.setStyleSheet('font-weight: bold;')
         header.addWidget(title);header.addStretch(1)
+        header.addWidget(self.apply_settings_button)
+        self.song_actions_button=QPushButton('Song actions…')
+        self.song_actions_button.setToolTip('Edit, locate, synchronize, recheck, or save a report. Also available by right-clicking a song.')
+        self.song_actions_button.clicked.connect(self.open_song_actions)
+        header.addWidget(self.song_actions_button)
         self.pop_out_button=QPushButton('Pop Out')
         self.pop_out_button.setToolTip('Open the song list in a separate resizable window. Close or Dock List to return.')
         self.pop_out_button.setAccessibleName('Pop out song list')
@@ -233,7 +238,7 @@ class CleanerPanel(QWidget):
         # Text boxes would swallow a dropped folder as typed text (hiding every row or
         # replacing the output path); let the drop reach the window, which scans it.
         self.search.setAcceptDrops(False);self.search.textChanged.connect(self.filter_rows);row.addWidget(self.search,1)
-        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates','Time signature tests','High note count tests','Metadata required','SysEx review','Audio required','Missing Medium']);self.filter.currentIndexChanged.connect(self.filter_changed);row.addWidget(self.filter)
+        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates','Time signature tests','High note count tests','Metadata required','SysEx review','Audio required','Missing Medium']);self.filter.currentIndexChanged.connect(self.filter_changed);self.filter.setToolTip('View only: filter the list without changing checked songs.');row.addWidget(self.filter)
         self.select_all=QPushButton('Select all');self.select_all.clicked.connect(lambda:self.set_checked(True));row.addWidget(self.select_all)
         self.select_ready=QPushButton('Ready only');self.select_ready.clicked.connect(lambda:self.set_checked(True,ready_only=True));row.addWidget(self.select_ready)
         self.select_ready.setToolTip('Check only songs that export with routine cleanup. Leaves out songs that need a fix, duplicates, and songs '
@@ -270,32 +275,30 @@ class CleanerPanel(QWidget):
         self.metadata_review.verticalHeader().hide()
         self.metadata_review.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.metadata_review.setToolTip('Edit missing title/artist here. Original source folder and filename are shown; hover for full path.')
-        self.detail_tabs.addTab(self.metadata_review,'Metadata review')
+        self.metadata_page=QWidget();metadata_layout=QVBoxLayout(self.metadata_page);metadata_layout.setContentsMargins(0,0,0,0)
+        metadata_layout.addWidget(self.metadata_review,1)
+        self.detail_tabs.addTab(self.metadata_page,'Metadata review')
         self.metadata_review_rows=[]
         self.metadata_apply=QPushButton('Apply metadata corrections')
         self.metadata_apply.clicked.connect(self.apply_metadata_review)
-        metadata_actions=QHBoxLayout();queue.addLayout(metadata_actions);metadata_actions.addWidget(self.metadata_apply)
+        metadata_actions=QVBoxLayout();metadata_layout.addLayout(metadata_actions);metadata_actions.addWidget(self.metadata_apply)
         self.metadata_lookup=QPushButton('Identify metadata online…');self.metadata_lookup.clicked.connect(self.identify_metadata);metadata_actions.addWidget(self.metadata_lookup)
         self.metadata_ledger=QPushButton('Export metadata ledger…');self.metadata_ledger.clicked.connect(self.export_metadata_ledger);metadata_actions.addWidget(self.metadata_ledger)
         self.results=QTextEdit();self.results.setReadOnly(True);self.results.setPlainText('Your cleanup results and log location will appear here.');self.detail_tabs.addTab(self.results,'Results')
         split.setSizes([640,330]);split.setStretchFactor(0,2);split.setStretchFactor(1,1)
-        row=QHBoxLayout();queue.addLayout(row)
-        self.metadata_button=QPushButton('Edit song details…');self.metadata_button.clicked.connect(self.edit_metadata);row.addWidget(self.metadata_button)
-        self.audio_button=QPushButton('Choose audio…');self.audio_button.clicked.connect(self.choose_audio);row.addWidget(self.audio_button)
-        self.chart_button=QPushButton('Choose chart…');self.chart_button.clicked.connect(self.choose_chart);row.addWidget(self.chart_button)
-        self.save_report=QPushButton('Save scan report…');self.save_report.clicked.connect(self.save_scan_report);row.addWidget(self.save_report)
-        row=QHBoxLayout();content.addLayout(row)
-        self.sync_button=QPushButton('Timing tools (optional)…');self.sync_button.clicked.connect(self.review_sync);row.addWidget(self.sync_button)
-        hint=QLabel('song.ini delay is applied automatically. Open timing tools only to override it.');hint.setWordWrap(True);row.addWidget(hint,1)
+        # One set of actions is shared by the toolbar menu and the right-click menu.
+        self.metadata_action=QAction('Edit song metadata…',self);self.metadata_action.triggered.connect(self.edit_metadata)
+        self.audio_action=QAction('Locate audio…',self);self.audio_action.triggered.connect(self.choose_audio)
+        self.chart_action=QAction('Choose chart…',self);self.chart_action.triggered.connect(self.choose_chart)
+        self.sync_action=QAction('Timing tools…',self);self.sync_action.triggered.connect(self.review_sync)
+        self.sync_action.setToolTip('song.ini delay is applied automatically; use this only to override it.')
+        self.save_report=QAction('Save scan report…',self);self.save_report.triggered.connect(self.save_scan_report)
         row=QHBoxLayout();outer.addLayout(row);row.addWidget(QLabel('Save to'))
         self.output_path=QLineEdit();self.output_path.setPlaceholderText('Existing exports here will be updated');self.output_path.setAcceptDrops(False);row.addWidget(self.output_path,1)
         self.output_button=QPushButton('Change…');self.output_button.clicked.connect(self.choose_output);row.addWidget(self.output_button)
         self.approve=QCheckBox('Apply the reviewed conversion and repairs' if four_fret else 'Apply the cleanup changes I reviewed');self.approve.setToolTip('All guitar difficulties are cleaned. Check the selected-song details for sustain repairs and removed markers.');outer.addWidget(self.approve)
         self.approval_hint=QLabel();self.approval_hint.setWordWrap(True);self.approval_hint.setObjectName('muted');outer.addWidget(self.approval_hint)
         self.approve.toggled.connect(self.approval_changed)
-        self.apply_pending_button=QPushButton('Apply pending settings')
-        self.apply_pending_button.clicked.connect(self.apply_settings);outer.addWidget(self.apply_pending_button)
-        self.apply_pending_button.hide()
         self.status=QLabel('Step 1 · Choose a folder. Charts, audio and metadata are matched inside each song folder.');self.status.setWordWrap(True);self.status.setObjectName('nextStep');outer.addWidget(self.status)
         row=QHBoxLayout();outer.addLayout(row)
         self.open_output=QPushButton('Open exported results');self.open_output.clicked.connect(self.open_folder);row.addWidget(self.open_output)
@@ -355,33 +358,46 @@ class CleanerPanel(QWidget):
             current=header.visualIndex(logical)
             if current!=visual:header.moveSection(current,visual)
         self.table.schedule_refresh()
+    def open_song_actions(self):
+        if self.owner.busy():return
+        menu=self.build_song_menu(self.selected())
+        menu.exec(self.song_actions_button.mapToGlobal(self.song_actions_button.rect().bottomLeft()))
+        menu.deleteLater()
+
     def song_context_menu(self,pos):
         index=self.table.indexAt(pos)
         if self.owner.busy():return
-        menu=QMenu(self)
-        menu.addAction('Dock List' if self.review_window else 'Pop Out Song List',self.toggle_queue_window)
-        if not index.isValid():
-            menu.exec(self.table.viewport().mapToGlobal(pos));return
-        menu.addSeparator()
-        self.table.selectRow(index.row())
-        row=self.rows[index.row()]
-        for label,callback in [('Edit song metadata…',self.edit_metadata),('Locate audio…',self.choose_audio),
-                               ('Choose chart…',self.choose_chart),('Review synchronization…',self.review_sync),
-                               ('Recheck this song',lambda:self.recheck(index.row()))]:
-            action=menu.addAction(label);action.triggered.connect(lambda checked=False,fn=callback:fn())
-            action.setEnabled(not self.settings_pending())
-        menu.addSeparator()
-        menu.addAction('Open source folder',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(row['path']).parent))))
-        from PySide6.QtWidgets import QApplication
-        menu.addAction('Copy source path',lambda:QApplication.clipboard().setText(row['path']))
-        menu.addAction('Copy issue details',lambda:QApplication.clipboard().setText('\n'.join(row['errors']+row['warnings'])))
-        if any(c.get('field')=='Time signature' for c in row['changes']) or row.get('meter_test'):
-            menu.addAction('Review time signature changes…',lambda:self.review_meter_details(index.row()))
-        if issue_category(row)[0]==1:
-            menu.addAction('Enable reviewed SysEx removal',lambda:self.sysex_cleanup.setChecked(True))
-        if row.get('meter_test'):
-            menu.addAction('Enable reviewed odd-meter correction',lambda:self.odd_meter_cleanup.setChecked(True))
+        if index.isValid():self.table.selectRow(index.row())
+        menu=self.build_song_menu(index.row() if index.isValid() else None,include_dock=True)
         menu.exec(self.table.viewport().mapToGlobal(pos))
+        menu.deleteLater()
+
+    def build_song_menu(self,index,include_dock=False):
+        """Both entry points expose the same actions, with a single enabled state."""
+        menu=QMenu(self)
+        if include_dock:
+            menu.addAction('Dock List' if self.review_window else 'Pop Out Song List',self.toggle_queue_window)
+            menu.addSeparator()
+        if index is not None:
+            row=self.rows[index]
+            for action in (self.metadata_action,self.audio_action,self.chart_action,self.sync_action):
+                menu.addAction(action)
+            recheck=menu.addAction('Recheck this song',lambda:self.recheck(index))
+            recheck.setEnabled(not self.settings_pending())
+            menu.addSeparator()
+            menu.addAction('Open source folder',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(row['path']).parent))))
+            from PySide6.QtWidgets import QApplication
+            menu.addAction('Copy source path',lambda:QApplication.clipboard().setText(row['path']))
+            menu.addAction('Copy issue details',lambda:QApplication.clipboard().setText('\n'.join(row['errors']+row['warnings'])))
+            if any(c.get('field')=='Time signature' for c in row['changes']) or row.get('meter_test'):
+                menu.addAction('Review time signature changes…',lambda:self.review_meter_details(index))
+            if issue_category(row)[0]==1:
+                menu.addAction('Enable reviewed SysEx removal',lambda:self.sysex_cleanup.setChecked(True))
+            if row.get('meter_test'):
+                menu.addAction('Enable reviewed odd-meter correction',lambda:self.odd_meter_cleanup.setChecked(True))
+            menu.addSeparator()
+        menu.addAction(self.save_report)
+        return menu
     def review_meter_details(self,index):
         row=self.rows[index]
         dialog=QDialog(self);dialog.setWindowTitle('Time signature compatibility review')
@@ -449,7 +465,7 @@ class CleanerPanel(QWidget):
                 if outcomes[i].startswith(('No unique','Not enough')):self.metadata_suggestions.pop(i,None)
             self.metadata_lookup_outcomes.update(outcomes)
             self.render_metadata_review()
-            self.detail_tabs.setCurrentWidget(self.metadata_review)
+            self.detail_tabs.setCurrentWidget(self.metadata_page)
             unresolved=len(outcomes)-len(results)
             self.status.setText(f'{len(results)} matched; {unresolved} unresolved; {len(targets)-len(outcomes)} not checked. '
                                 +'Review matched values and click Apply metadata corrections. Unresolved songs still need a title and artist.'
@@ -467,7 +483,7 @@ class CleanerPanel(QWidget):
                 item=QTableWidgetItem(value);item.setToolTip(str(path)+('\nSuggested: '+suggestion['method'] if suggestion and col>=2 else '')+('\n'+outcome if outcome else ''))
                 if col<2:item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 table.setItem(line,col,item)
-        self.detail_tabs.setTabText(self.detail_tabs.indexOf(table),f'Metadata review ({len(self.metadata_review_rows)})')
+        self.detail_tabs.setTabText(self.detail_tabs.indexOf(self.metadata_page),f'Metadata review ({len(self.metadata_review_rows)})')
     def apply_metadata_review(self):
         if self.owner.busy() or not self.require_applied_settings():return
         from .metadata_intelligence import Ledger,missing_required_metadata
@@ -542,8 +558,7 @@ class CleanerPanel(QWidget):
         busy=self.owner.busy()
         self.apply_settings_button.setEnabled(not busy and pending)
         self.generate_medium.setEnabled(not busy)
-        self.apply_pending_button.setVisible(pending)
-        self.apply_pending_button.setEnabled(not busy and pending)
+        self.select_issue.setEnabled(not busy and bool(self.rows))
         # The review approval is separate from the settings action. Never accept
         # stale review results, but always restore the actual control after a job.
         # Clickable whenever there is a review: a check that cannot be accepted is
@@ -557,10 +572,10 @@ class CleanerPanel(QWidget):
                                    'Check the approval above when you are ready to export.' if self.rows else
                                    'Choose a collection to review before approving.')
         self.export_button.setEnabled(not busy and bool(self.rows) and not pending)
-        for widget in (self.metadata_button,self.metadata_apply,self.metadata_lookup,self.metadata_ledger,self.metadata_review,self.audio_button,self.chart_button,
+        for widget in (self.metadata_action,self.metadata_apply,self.metadata_lookup,self.metadata_ledger,self.metadata_review,self.audio_action,self.chart_action,
                        self.test_export_button,self.meter_test_button,self.skip_button):
             widget.setEnabled(not busy and not pending)
-        if pending:self.sync_button.setEnabled(False)
+        self.update_song_actions()
 
     def approval_changed(self,checked):
         if not checked:return
@@ -570,7 +585,7 @@ class CleanerPanel(QWidget):
             self.status.setText('Cannot approve yet: '+(
                 'wait for the current job to finish.' if self.owner.busy() else
                 'scan a folder first.' if not self.rows else
-                'an option changed since this review. Click "Apply pending settings" to update the review, then approve.'))
+                'an option changed since this review. Apply pending settings using "Apply settings & update review", then approve.'))
             return
         self.status.setText('Review approved. Use the export button to continue; no scan started.')
 
@@ -793,32 +808,36 @@ class CleanerPanel(QWidget):
         if self.group_view is not None:self.select_issue.addItem('Show all songs again','__all__')
         index=self.select_issue.findData(self.group_view) if self.group_view is not None else 0
         self.select_issue.setCurrentIndex(max(index,0));self.select_issue.blockSignals(False)
-        self.select_issue.setEnabled(bool(self.rows))
+        self.select_issue.setEnabled(not self.owner.busy() and bool(self.rows))
     def issue_group_chosen(self,index):
         group=self.select_issue.itemData(index)
         if group is None:return
-        if group=='__all__':self.show_all_groups();return
+        if group=='__all__':self.filter_changed();return
         self.check_group(group)
+    def apply_queue_checks(self,predicate):
+        """Update checks in one pass without firing per-row selection handlers."""
+        previous=self.table.blockSignals(True);picked=0
+        try:
+            for i,row in enumerate(self.rows):
+                use=bool(predicate(row));picked+=use
+                item=self.table.item(i,0);state=Qt.Checked if use else Qt.Unchecked
+                if item.checkState()!=state:item.setCheckState(state)
+        finally:self.table.blockSignals(previous)
+        self.approve.setChecked(False);self.selection_changed();self.table.schedule_refresh()
+        return picked
     def check_group(self,group):
         """Check only the songs of one issue type and show just those."""
         if self.owner.busy():return
-        self.table.blockSignals(True)
-        picked=0
-        for i,row in enumerate(self.rows):
-            use=group in selection_groups(row)
-            picked+=use
-            self.table.item(i,0).setCheckState(Qt.Checked if use else Qt.Unchecked)
-        self.table.blockSignals(False)
+        picked=self.apply_queue_checks(lambda row:group in selection_groups(row))
         self.group_view=group
         self.filter.blockSignals(True);self.filter.setCurrentIndex(0);self.filter.blockSignals(False)
-        self.approve.setChecked(False);self.selection_changed();self.filter_rows();self.refresh_issue_groups()
+        self.filter_rows();self.refresh_issue_groups()
+        if group=='Metadata required':self.detail_tabs.setCurrentWidget(self.metadata_page)
         note=(' Enable Generate challenging Medium, then apply settings to review the generated tracks.' if group==MISSING_MEDIUM_GROUP else
               ' Duplicates and time-signature tests are not part of a normal export.' if group in ('Duplicate','Time signature review') else
               ' These songs are blocked until fixed; fix them, then export.' if not group.startswith('Ready') else
               ' Approve the reviewed changes, then export.')
         self.status.setText(f'Checked and showing {picked} '+('song' if picked==1 else 'songs')+f': {group}.'+note)
-    def show_all_groups(self):
-        self.group_view=None;self.filter_rows();self.refresh_issue_groups()
     def filter_changed(self,*args):
         self.group_view=None;self.filter_rows();self.refresh_issue_groups()
     def filter_rows(self,*args):
@@ -827,7 +846,7 @@ class CleanerPanel(QWidget):
             text=' '.join([row['path'],*row['metadata'].values()]).casefold()
             duplicate=bool(row.get('duplicate_of'))
             visible=(self.group_view is None or self.group_view in selection_groups(row)) and (not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate and not row.get('meter_test')) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate) or (mode==4 and bool(row.get('meter_test')) and not duplicate) or (mode==5 and bool(row.get('high_note_count_test')) and not duplicate) or (mode==6 and issue_category(row)[0]==0) or (mode==7 and issue_category(row)[0]==1) or (mode==8 and issue_category(row)[0]==3) or (mode==9 and bool(row.get('missing_medium')) and not duplicate))
-            self.table.setRowHidden(i,not visible)
+            if self.table.isRowHidden(i)==visible:self.table.setRowHidden(i,not visible)
         if self.table.currentRow()>=0 and self.table.isRowHidden(self.table.currentRow()):
             self.table.clearSelection();self.table.setCurrentCell(-1,-1)
             for i in range(len(self.rows)):
@@ -851,16 +870,13 @@ class CleanerPanel(QWidget):
     def set_checked(self,checked,ready_only=False):
         if self.owner.busy():return
         if self.group_view is not None:self.group_view=None;self.filter_rows();self.refresh_issue_groups()
-        self.table.blockSignals(True)
         left_out={}
-        for i,row in enumerate(self.rows):
+        def should_check(row):
             reason=special_handling(row) if ready_only else ''
             if ready_only and reason:left_out[reason]=left_out.get(reason,0)+1
-            use=checked and not row.get('meter_test') and not row.get('duplicate_of') and not reason
-            self.table.item(i,0).setCheckState(Qt.Checked if use else Qt.Unchecked)
-        self.table.blockSignals(False);self.approve.setChecked(False);self.selection_changed();self.table.schedule_refresh()
+            return checked and not row.get('meter_test') and not row.get('duplicate_of') and not reason
+        picked=self.apply_queue_checks(should_check)
         if ready_only:
-            picked=sum(self.table.item(i,0).checkState()==Qt.Checked for i in range(len(self.rows)))
             self.status.setText(f'Checked {picked} songs that need no special handling.'
                                 +(' Left out: '+', '.join(f'{n} {why}' for why,n in sorted(left_out.items(),key=lambda x:-x[1]))+'.' if left_out else '')
                                 +' Approve the reviewed changes, then export.')
@@ -1221,9 +1237,14 @@ class CleanerPanel(QWidget):
     def selected(self):
         index=self.table.currentRow()
         return index if 0<=index<len(self.rows) else None
+    def update_song_actions(self):
+        index=self.selected()
+        enabled=index is not None and not self.owner.busy() and not self.settings_pending()
+        for action in (self.metadata_action,self.audio_action,self.chart_action):action.setEnabled(enabled)
+        self.sync_action.setEnabled(enabled and bool(self.rows[index].get('sync_source')) and bool(self.rows[index].get('audio_format')))
     def show_details(self,*args):
         index=self.selected()
-        self.sync_button.setEnabled(index is not None and bool(self.rows[index].get('sync_source')) and bool(self.rows[index].get('audio_format')) and not self.owner.busy() and not self.settings_pending())
+        self.update_song_actions()
         if index is None:self.details.clear();return
         row=self.rows[index]
         lines=['SETTINGS PENDING — previous review not approved' if self.settings_pending() else 'NEEDS CORRECTION' if row['errors'] else 'READY FOR YOUR REVIEW',
@@ -1530,7 +1551,7 @@ class CleanerPanel(QWidget):
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.open_note_mode,self.sysex_cleanup,self.odd_meter_cleanup,self.scan_button,self.metadata_button,self.audio_button,self.chart_button,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.metadata_apply,self.metadata_lookup,self.metadata_ledger,self.metadata_review,self.sync_button,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.open_note_mode,self.sysex_cleanup,self.odd_meter_cleanup,self.scan_button,self.metadata_action,self.audio_action,self.chart_action,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.select_issue,self.song_actions_button,self.metadata_apply,self.metadata_lookup,self.metadata_ledger,self.metadata_review,self.sync_action,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
         self.update_settings_gate()
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)

@@ -33,13 +33,13 @@ def test_dialog_presets_preview_confirmation_and_cancel(tmp_path,app):
 def test_cleaner_review_button_rechecks_then_exports_without_mutating_converter(tmp_path,app):
     path=fixture(tmp_path/'source',{'Name':'Study','Artist':'Artist','Offset':'0.2'})
     w=Window();w.cleaner.scan(path.parent);wait(w);w.show();panel=w.cleaner
-    assert not panel.rows[0]['errors'];assert panel.sync_button.isEnabled()
+    assert not panel.rows[0]['errors'];assert panel.sync_action.isEnabled()
     assert 'automatic — song.ini delay only' in panel.details.toPlainText()
     def accept_dialog():
         dialog=panel.findChild(SynchronizationDialog)
         assert dialog is not None
         dialog.mode.setCurrentIndex(2);dialog.confirm.setChecked(True);dialog.apply.click()
-    QTimer.singleShot(0,accept_dialog);panel.sync_button.click();wait(w)
+    QTimer.singleShot(0,accept_dialog);panel.sync_action.trigger();wait(w)
     assert not panel.rows[0]['errors'] and panel.rows[0]['sync_review']['shift_ms']==200
     assert 'reviewed for this source' in panel.details.toPlainText()
     assert w.song is None and w.converted is None

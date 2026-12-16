@@ -1,3 +1,7 @@
+# v0.19.7.dev25 — Streamlined review controls
+
+- One Apply settings & update review button travels with the docked or popped-out list. Shared Song actions menu and right-click actions replace separate metadata/audio/chart/timing/report buttons. Metadata batch controls live in Metadata review; choosing Metadata required opens that tab. Consolidated selection updates and skipped redundant row-visibility updates; view filters still do not change check marks. All export approval and compatibility safeguards retained. Dev24 Windows CI: 578 passed, one offscreen paint-event assertion failed; regression now checks actual scheduled refresh delivery without assuming that a clipped offscreen viewport is painted. Real-machine repaint verification remains pending.
+
 # v0.19.7.dev24 — Missing Medium issue selection and song-list repaint
 
 - Select by issue now includes all positively flagged, nonduplicate Missing Medium songs, including songs with other issues. Selection preserves authored Medium and existing generation approval. Return to the full list when no missing Medium remains. Queue viewport refreshes once after population, sorting, filtering, resize, show and docking, without reinspection or changing selections. Added regression coverage; the reported Windows hover-only display needs real-machine confirmation.
