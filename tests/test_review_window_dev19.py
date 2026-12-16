@@ -1,7 +1,7 @@
 """dev19: a scan checks only songs needing no special handling; "Select by issue"
 checks and shows one issue type; the review list pops out into its own window."""
 from PySide6.QtCore import Qt
-from PySide6.QtTest import QSignalSpy, QTest
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from gh3studio.cleaner_gui import selection_group, READY_GROUP
 from gh3studio.gui import Window
@@ -175,23 +175,48 @@ def test_missing_medium_is_an_additional_issue_not_a_blocker_replacement(tmp_pat
         w.close()
 
 
-def test_song_queue_schedules_refresh_without_hover_after_filter_sort_and_docking(tmp_path,app):
-    w,panel=scan(tmp_path,app)
+def test_large_song_queue_paints_and_maps_clicks_without_hover(tmp_path,app):
+    from test_queue_updates import fake_row
+    from PySide6.QtWidgets import QAbstractItemView
+    w=Window();w.show();panel=w.cleaner;w.tabs.setCurrentWidget(panel)
     try:
-        QTest.qWait(30)
-        before=checked_names(panel)
-        rows=panel.rows
-        for action in (lambda:panel.sort_queue_by_column(1),
-                       lambda:panel.search.setText('Plain'),
-                       lambda:panel.search.clear(),
-                       panel.pop_out_queue,
-                       panel.dock_queue):
-            spy=QSignalSpy(panel.table._refresh_timer.timeout)
-            action()
-            if spy.count()==0:assert spy.wait(1000)
-            assert spy.count()>0
-            assert panel.rows is rows and checked_names(panel)==before
-        assert visible_names(panel)=={'Plain A','Plain B','No Audio'}
+        # Reverse source order to exercise sorting without header permutations.
+        panel.rows=[fake_row(tmp_path,f'Song {i:04}') for i in reversed(range(1232))]
+        panel.render();panel.pop_out_queue();QTest.qWait(40)
+        table=panel.table;assert table.model().rowCount()==1232
+        panel.sort_queue_by_column(1)
+        assert table.first_source_row()==1231
+        assert all(table.verticalHeader().logicalIndex(i)==i for i in (0,16,500,1231))
+        source_row=631
+        index=table.view_index(source_row,0)
+        table.scrollTo(index,QAbstractItemView.PositionAtTop);QTest.qWait(40)
+        assert table.source_index(table.indexAt(table.visualRect(index).center())).row()==source_row
+        # Native viewport rendering must produce text in several consecutive
+        # fully visible song cells, not merely a successful timer callback.
+        shot=table.viewport().grab();pixels=shot.toImage();scale=shot.devicePixelRatio()
+        painted=0
+        for view_row in range(index.row(),min(index.row()+5,table.model().rowCount())):
+            rect=table.visualRect(table.model().index(view_row,1))
+            if not table.viewport().rect().contains(rect):continue
+            left=max(0,int((rect.left()+3)*scale));right=min(pixels.width(),int((rect.right()-3)*scale))
+            top=max(0,int((rect.top()+3)*scale));bottom=min(pixels.height(),int((rect.bottom()-3)*scale))
+            assert any(min(pixels.pixelColor(x,y).getRgb()[:3])>160 for y in range(top,bottom) for x in range(left,right))
+            painted+=1
+        assert painted>=2
+        song_index=table.view_index(source_row,1)
+        QTest.mouseClick(table.viewport(),Qt.LeftButton,pos=table.visualRect(song_index).center())
+        app.processEvents();assert table.currentRow()==source_row
+        table.setCurrentCell(source_row,0)
+        before=table.item(source_row,0).checkState()
+        QTest.keyClick(table,Qt.Key_Space);app.processEvents()
+        assert table.item(source_row,0).checkState()!=before
+        assert table.currentRow()==source_row
+        assert 'Song 0600' in panel.details.toPlainText()
+        panel.search.setText('Song 0600');app.processEvents()
+        assert table.model().rowCount()==1 and table.first_source_row()==source_row
+        assert table.item(source_row,0).checkState()!=before
+        panel.search.clear();panel.dock_queue();app.processEvents()
+        assert table.model().rowCount()==1232 and table.item(source_row,0).checkState()!=before
     finally:
         w.close()
 

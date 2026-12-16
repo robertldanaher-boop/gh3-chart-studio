@@ -1,13 +1,14 @@
 """Guided review queue for one song folder or a recursive collection."""
 import json
 from pathlib import Path
-from PySide6.QtCore import Qt, QUrl, QTimer
-from PySide6.QtGui import QDesktopServices,QColor,QBrush,QAction
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices,QColor,QBrush,QAction,QStandardItem
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,QTableWidgetItem,QTextEdit,QCheckBox,QFileDialog,QDialog,QFormLayout,QLineEdit,QDialogButtonBox,QScrollArea,QSplitter,QHeaderView,QComboBox,QTabWidget,QSizePolicy,QMenu)
 from .cleaner import PROCESS_MIN_SONGS,reinspect_collection,scan_charts,discover_charts,inspect_groups,inspect_chart,export_cleaned,normalize_source_roots,mark_duplicates,export_destinations,audio_plan,planned_song_info_changes
 from .model import ChartError
 from .song_identity import FIELDS
 from .appearance import primary
+from .song_queue_view import SongQueueTable
 from .scan_diagnostics import ScanDiagnostics
 from .gh3_profile import high_note_count_root, over_limit_gems
 
@@ -92,35 +93,6 @@ def selection_groups(row):
     if row.get('missing_medium') and not row.get('duplicate_of'):
         groups.append(MISSING_MEDIUM_GROUP)
     return groups
-
-
-class SongQueueTable(QTableWidget):
-    """Refresh the entire viewport once the queued layout updates have settled."""
-    def __init__(self,*args):
-        super().__init__(*args)
-        self._refresh_timer=QTimer(self)
-        self._refresh_timer.setSingleShot(True)
-        self._refresh_timer.timeout.connect(self.refresh_viewport)
-
-    def schedule_refresh(self):
-        if not self._refresh_timer.isActive():
-            self._refresh_timer.start(0)
-
-    def refresh_viewport(self):
-        if not self.isVisible() or not self.updatesEnabled():return
-        # A full viewport repaint is intentional: partial dirty regions can leave
-        # Windows Qt rows blank until the mouse passes over them.
-        self.viewport().update()
-        self.viewport().repaint()
-        self.horizontalHeader().viewport().update()
-
-    def showEvent(self,event):
-        super().showEvent(event)
-        if hasattr(self,'_refresh_timer'):self.schedule_refresh()
-
-    def resizeEvent(self,event):
-        super().resizeEvent(event)
-        if hasattr(self,'_refresh_timer'):self.schedule_refresh()
 
 
 class ReviewWindow(QDialog):
@@ -346,18 +318,13 @@ class CleanerPanel(QWidget):
         if name=='keep_audio':other.audio_setting_changed()
         else:other.settings_changed()
     def sort_queue_by_column(self,column):
-        # Moving visual sections, rather than sorting QTableWidget items, keeps
-        # all logical indexes aligned with self.rows and per-song worker results.
+        # Sort the proxy, never the source rows or the vertical header.
         if column not in (1,2,3):return
         def key(i):
             row=self.rows[i]
             if column==3:return (issue_category(row)[0],row['metadata'].get('Name','').casefold(),i)
             return (row['metadata'].get('Name' if column==1 else 'Artist','').casefold(),i)
-        header=self.table.verticalHeader()
-        for visual,logical in enumerate(sorted(range(len(self.rows)),key=key)):
-            current=header.visualIndex(logical)
-            if current!=visual:header.moveSection(current,visual)
-        self.table.schedule_refresh()
+        self.table.sort_source_rows(sorted(range(len(self.rows)),key=key))
     def open_song_actions(self):
         if self.owner.busy():return
         menu=self.build_song_menu(self.selected())
@@ -367,8 +334,9 @@ class CleanerPanel(QWidget):
     def song_context_menu(self,pos):
         index=self.table.indexAt(pos)
         if self.owner.busy():return
-        if index.isValid():self.table.selectRow(index.row())
-        menu=self.build_song_menu(index.row() if index.isValid() else None,include_dock=True)
+        source=self.table.source_index(index)
+        if source.isValid():self.table.selectRow(source.row())
+        menu=self.build_song_menu(source.row() if source.isValid() else None,include_dock=True)
         menu.exec(self.table.viewport().mapToGlobal(pos))
         menu.deleteLater()
 
@@ -781,7 +749,7 @@ class CleanerPanel(QWidget):
         else:
             screen=self.screen().availableGeometry() if self.screen() else None
             window.resize(min(1400,screen.width()-80) if screen else 1200,min(900,screen.height()-80) if screen else 800)
-        window.show();window.raise_();self.table.schedule_refresh()
+        window.show();window.raise_();self.table.viewport().update()
     def dock_queue(self,from_window=False):
         """Put the review list back into this page."""
         window=self.review_window
@@ -795,7 +763,7 @@ class CleanerPanel(QWidget):
         self.pop_out_button.setText('Pop Out');self.pop_out_button.setAccessibleName('Pop out song list')
         self.queue_placeholder.hide();self.queue_area.show()
         if not from_window:window.close()
-        window.deleteLater();self.table.schedule_refresh()
+        window.deleteLater();self.table.viewport().update()
     def refresh_issue_groups(self):
         """Fill "Select by issue" with the issue types in this review and their counts."""
         counts={}
@@ -823,7 +791,7 @@ class CleanerPanel(QWidget):
                 item=self.table.item(i,0);state=Qt.Checked if use else Qt.Unchecked
                 if item.checkState()!=state:item.setCheckState(state)
         finally:self.table.blockSignals(previous)
-        self.approve.setChecked(False);self.selection_changed();self.table.schedule_refresh()
+        self.approve.setChecked(False);self.selection_changed()
         return picked
     def check_group(self,group):
         """Check only the songs of one issue type and show just those."""
@@ -847,11 +815,12 @@ class CleanerPanel(QWidget):
             duplicate=bool(row.get('duplicate_of'))
             visible=(self.group_view is None or self.group_view in selection_groups(row)) and (not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate and not row.get('meter_test')) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate) or (mode==4 and bool(row.get('meter_test')) and not duplicate) or (mode==5 and bool(row.get('high_note_count_test')) and not duplicate) or (mode==6 and issue_category(row)[0]==0) or (mode==7 and issue_category(row)[0]==1) or (mode==8 and issue_category(row)[0]==3) or (mode==9 and bool(row.get('missing_medium')) and not duplicate))
             if self.table.isRowHidden(i)==visible:self.table.setRowHidden(i,not visible)
-        if self.table.currentRow()>=0 and self.table.isRowHidden(self.table.currentRow()):
+        current=self.table.currentRow()
+        self.table.apply_visibility()
+        if current>=0 and self.table.isRowHidden(current):
             self.table.clearSelection();self.table.setCurrentCell(-1,-1)
-            for i in range(len(self.rows)):
-                if not self.table.isRowHidden(i):self.table.selectRow(i);break
-        self.table.schedule_refresh()
+            first=self.table.first_source_row()
+            if first>=0:self.table.selectRow(first)
     def selection_changed(self,*args):
         if hasattr(self,'skip_button'):self.skip_button.hide()  # the offer was for the previous selection
         checked=sum(self.table.item(i,0) is not None and self.table.item(i,0).checkState()==Qt.Checked for i in range(len(self.rows)))
@@ -1082,7 +1051,7 @@ class CleanerPanel(QWidget):
                 self.set_row_cells(i,row,Qt.Unchecked if row.get('duplicate_of') else Qt.Checked)
             self.table.blockSignals(False)
             self.approve.setChecked(False);self.skip_button.hide()
-            self.render_song_info();self.selection_changed();self.filter_rows()
+            self.render_song_info();self.sort_queue_by_column(3);self.selection_changed();self.filter_rows();self.refresh_issue_groups()
             if 0<=current<len(self.rows) and not self.table.isRowHidden(current):self.table.selectRow(current)
             self.show_details();self.update_settings_gate()
             self.scan_metrics['last_incremental_add']=dict(metrics,retained=old_count,added=len(new))
@@ -1163,12 +1132,12 @@ class CleanerPanel(QWidget):
         """Fill one table row in place, creating its items only the first time."""
         check=self.table.item(index,0)
         if check is None:
-            check=QTableWidgetItem();check.setFlags(Qt.ItemIsEnabled|Qt.ItemIsSelectable|Qt.ItemIsUserCheckable);self.table.setItem(index,0,check)
+            check=QStandardItem();check.setFlags(Qt.ItemIsEnabled|Qt.ItemIsSelectable|Qt.ItemIsUserCheckable);self.table.setItem(index,0,check)
         check.setFlags(Qt.ItemIsEnabled|Qt.ItemIsSelectable|(Qt.ItemIsUserCheckable if not row.get('meter_test') and not row.get('duplicate_of') else Qt.ItemFlag.NoItemFlags))
         check.setCheckState(Qt.Unchecked if row.get('meter_test') or row.get('duplicate_of') else check_state)
         for col,value in enumerate(self.row_values(row),1):
             item=self.table.item(index,col)
-            if item is None:item=QTableWidgetItem();self.table.setItem(index,col,item)
+            if item is None:item=QStandardItem();item.setEditable(False);self.table.setItem(index,col,item)
             item.setText(value);item.setToolTip(value)
             if col==3:item.setForeground(QBrush(QColor('#c9b98a' if row.get('duplicate_of') else '#ffb4a8' if row['errors'] or row.get('missing_medium') else '#86dfba')))
     def render(self,preserve_selection=False):
@@ -1184,7 +1153,7 @@ class CleanerPanel(QWidget):
         self.table.blockSignals(False);self.skip_button.hide()
         if not preserve_selection:self.group_view=None
         self.render_song_info();self.sort_queue_by_column(3)
-        if self.rows:self.table.selectRow(self.table.verticalHeader().logicalIndex(0))
+        if self.rows:self.table.selectRow(self.table.first_source_row())
         self.show_details();self.selection_changed();self.filter_rows();self.refresh_issue_groups()
     def update_rows(self,updates):
         """Replace specific queue rows after a recheck without rebuilding the queue.

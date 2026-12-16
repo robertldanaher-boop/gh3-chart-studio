@@ -1,3 +1,7 @@
+# v0.19.7.dev26 — Stable song-list model and row interaction
+
+- Replaces moved-header QTableWidget sorting with a QTableView backed by a stable source model and sort/filter proxy. All worker, metadata, issue and check operations stay keyed to source row identity. Filtering commits once per batch; right-click, double-click and keyboard selection map visual indexes back to the source. Removes the previous repaint timer workaround and uses a square table surface. Adds 1,232-row regression exercising viewport rendering, click/keyboard interaction, sorting, filtering and docking. Existing compatibility and export rules unchanged. Windows CI and real-machine rendering confirmation pending.
+
 # v0.19.7.dev25 — Streamlined review controls
 
 - One Apply settings & update review button travels with the docked or popped-out list. Shared Song actions menu and right-click actions replace separate metadata/audio/chart/timing/report buttons. Metadata batch controls live in Metadata review; choosing Metadata required opens that tab. Consolidated selection updates and skipped redundant row-visibility updates; view filters still do not change check marks. All export approval and compatibility safeguards retained. Dev24 Windows CI: 578 passed, one offscreen paint-event assertion failed; regression now checks actual scheduled refresh delivery without assuming that a clipped offscreen viewport is painted. Real-machine repaint verification remains pending.
