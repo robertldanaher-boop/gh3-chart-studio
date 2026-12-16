@@ -1,3 +1,7 @@
+# v0.19.7.dev31 — Filename-first metadata review
+
+- Add a local-only Identify from filenames action; online verification remains optional. Recognize track prefixes, known charter suffixes, explicit chart labels, generic MIDI metadata and truncated compact titles from unambiguous Artist - Title names. Preserve legitimate recording qualifiers, ambiguous/conflicting names, manually approved values and original files. Full-album/tier labels are excluded as song pairs. All filename-only suggestions require review. Previous Dev30 full Windows CI passed (593 + 31 tests). Dev31 focused isolated checks passed (15); Windows CI and real-machine validation pending.
+
 # v0.19.7.dev30 — Resilient metadata lookup timing
 
 - MusicBrainz uses a 1.5-second minimum interval, 15-second socket timeout, up to two transient-error retries (3/8-second backoff), and Retry-After-aware persisted cooldowns. Cached results remain useful; negative matches expire after one day. Lookup progress and diagnostic stats report actual network requests, retries, cache hits and service errors. Charter-credit suffix alternatives retain the original title and preserve known recording-version qualifiers; filename estimates still require review. No additional online provider or audio upload. Windows CI and live provider behavior pending.

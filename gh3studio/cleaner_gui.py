@@ -256,7 +256,8 @@ class CleanerPanel(QWidget):
         metadata_actions=QVBoxLayout();metadata_layout.addLayout(metadata_actions)
         self.metadata_hint=QLabel();self.metadata_hint.setWordWrap(True);self.metadata_hint.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred);self.metadata_hint.setObjectName('muted');metadata_actions.addWidget(self.metadata_hint)
         metadata_actions.addWidget(self.metadata_apply)
-        self.metadata_lookup=QPushButton('Identify metadata online…');self.metadata_lookup.clicked.connect(self.identify_metadata);metadata_actions.addWidget(self.metadata_lookup)
+        self.metadata_local=QPushButton('Identify from filenames');self.metadata_local.clicked.connect(lambda: self.identify_metadata(False));metadata_actions.addWidget(self.metadata_local)
+        self.metadata_lookup=QPushButton('Verify metadata online…');self.metadata_lookup.clicked.connect(lambda: self.identify_metadata());metadata_actions.addWidget(self.metadata_lookup)
         self.metadata_ledger=QPushButton('Export metadata ledger…');self.metadata_ledger.clicked.connect(self.export_metadata_ledger);metadata_actions.addWidget(self.metadata_ledger)
         self.results=QTextEdit();self.results.setReadOnly(True);self.results.setPlainText('Your cleanup results and log location will appear here.');self.detail_tabs.addTab(self.results,'Results')
         split.setSizes([640,330]);split.setStretchFactor(0,2);split.setStretchFactor(1,1)
@@ -396,7 +397,7 @@ class CleanerPanel(QWidget):
         try:
             Ledger().export_csv(path);self.status.setText('Metadata ledger saved: '+path)
         except Exception as exc:self.status.setText('Could not export metadata ledger: '+str(exc))
-    def identify_metadata(self):
+    def identify_metadata(self,online=True):
         if not self.require_metadata_review():return
         from .metadata_intelligence import Ledger,MusicBrainz,identify,candidates
         from PySide6.QtWidgets import QMessageBox
@@ -405,10 +406,10 @@ class CleanerPanel(QWidget):
         from .metadata_intelligence import identity_key,source_pairs
         targets=[(i,r) for i,r in targets if issue_category(r)[0]==0 or any(identity_key(*pair)==identity_key(r['metadata'].get('Name'),r['metadata'].get('Artist')) for _,pair in source_pairs(r))]
         if not targets:self.status.setText('No unresolved or suspicious metadata to identify.');return
-        if QMessageBox.question(self,'Online metadata identification',f'Assess {len(targets)} unresolved or suspicious song identities using filenames, folders, chart metadata and MusicBrainz? Only candidate artist/title text is sent. No audio or source paths are uploaded. Filename estimates and online matches require review.')!=QMessageBox.Yes:return
-        self.start_metadata_lookup(targets)
+        if online and QMessageBox.question(self,'Online metadata identification',f'Assess {len(targets)} unresolved or suspicious song identities using filenames, folders, chart metadata and MusicBrainz? Only candidate artist/title text is sent. No audio or source paths are uploaded. Filename estimates and online matches require review.')!=QMessageBox.Yes:return
+        self.start_metadata_lookup(targets,online) if not online else self.start_metadata_lookup(targets)
 
-    def start_metadata_lookup(self,targets):
+    def start_metadata_lookup(self,targets,online=True):
         from .metadata_intelligence import Ledger,MusicBrainz,identify,candidates,title_candidates,local_suggestion,filename_review_suggestion
         ledger=Ledger()
         client=self.session.get('metadata_client')
@@ -423,7 +424,7 @@ class CleanerPanel(QWidget):
                 if cancel():break
                 if not failure:
                     try:
-                        suggestion=identify(row,ledger,client,cancel)
+                        suggestion=identify(row,ledger,client if online else None,cancel)
                     except (OSError,ValueError) as exc:
                         failure=(type(exc).__name__+': '+str(exc)).replace('\n',' ')[:240]
                         ledger.record(row,{'method':failure},'online lookup interrupted')
@@ -440,7 +441,7 @@ class CleanerPanel(QWidget):
                     results.append((i,suggestion));outcomes[i]='Unverified filename estimate — verify artist and title' if suggestion['method'].startswith('Unverified') else 'Match found — review and apply'
                 else:
                     ledger.record(row,{},'unresolved')
-                    outcomes[i]='No unique exact match — enter title and artist manually' if candidates(row) or title_candidates(row) else 'Not enough identifying information — enter title and artist manually'
+                    outcomes[i]='No unique exact match — verify online or enter title and artist manually' if candidates(row) or title_candidates(row) else 'Not enough identifying information — enter title and artist manually'
                 processed+=1
                 if self.owner.worker:self.owner.worker.progress.emit(processed,len(targets),Path(row['path']).parent.name)
             return results,outcomes,failure,dict(client.stats,elapsed=round(time.monotonic()-started,1))
@@ -585,9 +586,10 @@ class CleanerPanel(QWidget):
 
     def update_metadata_gate(self):
         reason=self.metadata_block_reason()
-        for widget in (self.metadata_apply,self.metadata_lookup,self.metadata_review):
+        for widget in (self.metadata_apply,self.metadata_local,self.metadata_lookup,self.metadata_review):
             widget.setEnabled(not reason)
         self.metadata_apply.setToolTip(reason or 'Apply reviewed artist/title corrections to the affected songs only.')
+        self.metadata_local.setToolTip(reason or 'Use filenames and folders without internet access; review all proposed values.')
         self.metadata_lookup.setToolTip(reason or 'Assess filename evidence and look up unresolved artist/title identities online.')
         self.metadata_ledger.setEnabled(not self.owner.busy())
         hint=reason or ('Metadata review is available now. Chart settings remain pending until you apply them separately.' if self.settings_pending() else '')
@@ -1574,7 +1576,7 @@ class CleanerPanel(QWidget):
     def open_folder(self):
         if self.last_output:QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_output)))
     def update_busy(self,busy,cancellable):
-        for widget in (self.bulk_source,self.bulk_sustains,self.open_note_mode,self.sysex_cleanup,self.odd_meter_cleanup,self.scan_button,self.metadata_action,self.audio_action,self.chart_action,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.select_issue,self.song_actions_button,self.metadata_apply,self.metadata_lookup,self.metadata_ledger,self.metadata_review,self.sync_action,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
+        for widget in (self.bulk_source,self.bulk_sustains,self.open_note_mode,self.sysex_cleanup,self.odd_meter_cleanup,self.scan_button,self.metadata_action,self.audio_action,self.chart_action,self.table,self.approve,self.export_button,self.select_all,self.select_ready,self.select_none,self.output_path,self.output_button,self.save_report,self.search,self.filter,self.select_issue,self.song_actions_button,self.metadata_apply,self.metadata_local,self.metadata_lookup,self.metadata_ledger,self.metadata_review,self.sync_action,self.skip_button,self.test_export_button,self.keep_audio,self.add_source_button,self.retry_scan,self.meter_test_button):widget.setEnabled(not busy)
         self.update_settings_gate()
         self.cancel_button.setEnabled(busy and cancellable)
         self.open_output.setEnabled(not busy and self.last_output is not None)

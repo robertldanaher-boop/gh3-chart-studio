@@ -21,7 +21,7 @@ from .song_identity import strip_track_number
 from . import __version__
 
 FIELDS=('Artist','Name')
-GENERIC={'','unknown','unknownartist','untitled','untitledsong','notes','guitar','song','chart','track','audio','music','mix','expert','hard','medium','easy','bass','rhythm','lead','drums','vocals','keys','crowd','preview','backing','bonussongs','songs','charts','collection'}
+GENERIC={'','unknown','unknownartist','untitled','untitledsong','notes','guitar','song','chart','track','audio','music','mix','expert','hard','medium','easy','bass','rhythm','lead','drums','vocals','keys','crowd','preview','backing','bonussongs','songs','charts','collection','tempotrack','midiexport','asdf','unknownsong'}
 
 def norm(text):
     return ''.join(c for c in unicodedata.normalize('NFKC',str(text or '')).casefold() if c.isalnum())
@@ -39,14 +39,14 @@ def identity_key(artist,title):
     return norm(artist),norm(title)
 
 PAIR_SEPARATOR=re.compile(r'\s+[-–—]\s+')
-FILE_TRACK_PREFIX=re.compile(r'^\s*\d{1,3}\s*[-–—_]\s*')
+FILE_TRACK_PREFIX=re.compile(r'^\s*(?:track\s*\d{1,3}\s*[-–—_.:]?\s+|\d{1,3}\s*[-–—_]\s*)',re.I)
 PACK_PREFIX=re.compile(r'^(?:tier\b|bonus songs\b|disc\s*\d+\b|cd\s*\d+\b|\[full album\]|full album\b|setlist\b|song pack\b)',re.I)
 CHARTER_SUFFIX=re.compile(r'\s*[\[(](?:charted by\s+|charter\s*:\s*)[^\])]+[\])]\s*$',re.I)
 STEM_SUFFIX=re.compile(r'(?:\s+|\s*[\[(])(?:guitar|bass|drums|vocals|rhythm|lead|keys)(?:[\])])?$',re.I)
 
 # A final parenthesized name is often a charter credit. Retain the original
 # title and try a second online query; never strip genuine version qualifiers.
-KNOWN_CHARTER=re.compile(r'^(?:neversoft|vicarious visions|overchart|charted by\b|charter\s*:|6 fret|5 fret)(?:\b|$)',re.I)
+KNOWN_CHARTER=re.compile(r'^(?:harmonix|neversoft|vicarious visions|digitalsquirrel|miscellany|raspberriel|unknown charter|overchart|charted by\b|charter\s*:|6 fret|5 fret)(?:\b|$)',re.I)
 VERSION_QUALIFIER=re.compile(r'\b(?:live|acoustic|remix|remaster(?:ed)?|version|demo|edit|instrumental|cover|feat(?:uring)?|part|radio|session)\b',re.I)
 
 def terminal_group(title):
@@ -79,6 +79,8 @@ def filename_text(text):
     text=FILE_TRACK_PREFIX.sub('',str(text or '').strip())
     text=strip_track_number(text.replace('_',' ')).strip()
     text=CHARTER_SUFFIX.sub('',text).strip()
+    text=re.sub(r'\s*\[(?:overchart|[456] fret|chart(?:ed)? by [^\]]+)\]\s*',' ',text,flags=re.I).strip()
+    text=re.sub(r'\s{2,}',' ',text)
     return '' if PACK_PREFIX.match(text) else text
 
 def split_pairs(text):
@@ -143,7 +145,7 @@ def title_candidates(row):
 def filename_review_suggestion(row):
     """Conventional Artist - Title estimate, never an automatic acceptance."""
     meta=row.get('metadata',{})
-    if row.get('manual_metadata') or usable(meta.get('Artist')) or usable(meta.get('Name')):return None
+    if row.get('manual_metadata'):return None
     pairs={}
     for label,value in source_names(row):
         pair=pair_from_text(value)
@@ -155,7 +157,18 @@ def filename_review_suggestion(row):
     entry=next(iter(pairs.values()));a,t=entry['pair']
     base,group=terminal_group(t)
     note=''
-    if group and KNOWN_CHARTER.search(group):t=base;note='; possible charter credit removed'
+    while group and KNOWN_CHARTER.search(group) and not VERSION_QUALIFIER.search(group):
+        t=base;note='; possible charter credit removed'
+        base,group=terminal_group(t)
+    existing_a,existing_t=meta.get('Artist',''),meta.get('Name','')
+    if usable(existing_a) and norm(existing_a)!=norm(a):return None
+    # A missing artist plus a compressed/truncated MIDI name is weak evidence,
+    # but a conflicting normal title must still be reviewed manually.
+    if usable(existing_t) and norm(existing_t)!=norm(t):
+        n=norm(existing_t)
+        if not (not usable(existing_a) and len(n)>=5 and ' ' not in str(existing_t).strip() and norm(t).startswith(n)):return None
+    if usable(existing_a) and usable(existing_t):return None
+    if usable(existing_t) and norm(existing_t)==norm(t) and str(existing_t).strip()==t and usable(existing_a):return None
     return {'Artist':a,'Name':t,'method':'Unverified Artist - Title estimate from '+', '.join(entry['sources'])+note+'; verify orientation and title','automatic':False}
 
 def local_suggestion(row):

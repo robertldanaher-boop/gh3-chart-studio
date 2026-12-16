@@ -181,3 +181,19 @@ def test_negative_cache_expires_sooner(tmp_path):
         db.execute('UPDATE lookup SET created=?',(int(time.time()-2*86400),))
     assert ledger.cached('negative') is None
     assert ledger.cached('positive')==[{'Name':'Song'}]
+
+def test_local_filename_midi_truncation_and_chart_credit(tmp_path):
+    from gh3studio.metadata_intelligence import filename_review_suggestion
+    r=row(tmp_path,title='younevergive',folder='Track 01 - The Beatles - You Never Give Me Your Money (Harmonix)')
+    assert filename_review_suggestion(r)['Name']=='You Never Give Me Your Money'
+    assert filename_review_suggestion(r)['Artist']=='The Beatles'
+    assert not filename_review_suggestion(r)['automatic']
+    r['metadata']['Name']='A Different Song'
+    assert filename_review_suggestion(r) is None
+
+def test_local_filename_placeholder_and_recording_qualifier(tmp_path):
+    from gh3studio.metadata_intelligence import filename_review_suggestion
+    r=row(tmp_path,title='TEMPO TRACK',folder='01. Aerosmith - Dream On (Live) (Harmonix)')
+    assert filename_review_suggestion(r)['Name']=='Dream On (Live)'
+    r=row(tmp_path,title='midi_export',folder='[FULL ALBUM] Aerosmith - Album')
+    assert filename_review_suggestion(r) is None
