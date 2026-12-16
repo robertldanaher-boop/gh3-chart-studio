@@ -410,8 +410,14 @@ class CleanerPanel(QWidget):
 
     def start_metadata_lookup(self,targets):
         from .metadata_intelligence import Ledger,MusicBrainz,identify,candidates,title_candidates,local_suggestion,filename_review_suggestion
-        ledger=Ledger();client=MusicBrainz(ledger)
+        ledger=Ledger()
+        client=self.session.get('metadata_client')
+        if client is None or client.ledger.path!=ledger.path:
+            client=MusicBrainz(ledger);self.session['metadata_client']=client
+        client.reset_stats()
         def work(cancel):
+            import time
+            started=time.monotonic()
             results=[];outcomes={};failure='';processed=0
             for i,row in targets:
                 if cancel():break
@@ -420,9 +426,14 @@ class CleanerPanel(QWidget):
                         suggestion=identify(row,ledger,client,cancel)
                     except (OSError,ValueError) as exc:
                         failure=(type(exc).__name__+': '+str(exc)).replace('\n',' ')[:240]
+                        ledger.record(row,{'method':failure},'online lookup interrupted')
                 if failure:
                     suggestion=ledger.approved(row) or local_suggestion(row) or filename_review_suggestion(row)
-                    if not suggestion:continue
+                    if not suggestion:
+                        ledger.record(row,{'method':failure},'not checked — service unavailable')
+                        processed+=1
+                        if self.owner.worker:self.owner.worker.progress.emit(processed,len(targets),Path(row['path']).parent.name)
+                        continue
                 if cancel():break
                 if suggestion:
                     ledger.record(row,suggestion,'suggested')
@@ -432,9 +443,10 @@ class CleanerPanel(QWidget):
                     outcomes[i]='No unique exact match — enter title and artist manually' if candidates(row) or title_candidates(row) else 'Not enough identifying information — enter title and artist manually'
                 processed+=1
                 if self.owner.worker:self.owner.worker.progress.emit(processed,len(targets),Path(row['path']).parent.name)
-            return results,outcomes,failure
+            return results,outcomes,failure,dict(client.stats,elapsed=round(time.monotonic()-started,1))
         def ready(result):
-            results,outcomes,failure=result
+            results,outcomes,failure,stats=result
+            self.owner.log_line('METADATA_LOOKUP_STATS '+str(stats))
             self.metadata_suggestions.update(results)
             for i in outcomes:
                 if outcomes[i].startswith(('No unique','Not enough')):self.metadata_suggestions.pop(i,None)
@@ -450,6 +462,7 @@ class CleanerPanel(QWidget):
             self.status.setText(f'{len(results)-estimates} matched; {unresolved} unresolved; {len(targets)-len(outcomes)} not checked. '
                                 +(f'{estimates} unverified filename estimate(s) — verify before applying. ' if estimates else '')
                                 +'Review matched values and click Apply metadata corrections. Unresolved songs still need a title and artist.'
+                                +(f" {stats['requests']} network request(s), {stats['retries']} retries, {stats['cache_hits']} cache hits, {stats['elapsed']:g}s.")
                                 +(' Online lookup stopped: '+failure+'. Completed results retained; retry lookup when the service is available.' if failure else ''))
         self.owner.run_job('Identifying song metadata…',work,ready,True)
     def render_metadata_review(self):

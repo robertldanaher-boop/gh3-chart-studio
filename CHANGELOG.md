@@ -1,3 +1,7 @@
+# v0.19.7.dev30 — Resilient metadata lookup timing
+
+- MusicBrainz uses a 1.5-second minimum interval, 15-second socket timeout, up to two transient-error retries (3/8-second backoff), and Retry-After-aware persisted cooldowns. Cached results remain useful; negative matches expire after one day. Lookup progress and diagnostic stats report actual network requests, retries, cache hits and service errors. Charter-credit suffix alternatives retain the original title and preserve known recording-version qualifiers; filename estimates still require review. No additional online provider or audio upload. Windows CI and live provider behavior pending.
+
 # v0.19.7.dev29 — Independent metadata review controls
 
 - Metadata identification and reviewed corrections remain available while ordinary chart compatibility settings are pending. Metadata corrections revalidate only affected songs using the last applied chart options; pending Medium generation or other chart changes remain separate, and export stays blocked until applied. Busy, empty or stale shared/adopted queues display an actionable explanation. Added regression for metadata lookup, application and subsequent optional Medium generation. Windows validation pending.

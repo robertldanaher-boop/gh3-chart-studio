@@ -106,3 +106,78 @@ def test_title_only_requires_complete_unique_exact_artist_match(tmp_path):
     client.last_request=0
     payload.update(count=100,recordings=[{'title':'Truncated Song','artist-credit':[{'name':'One'}]}])
     assert client.search_title('Truncated Song')==[]
+
+
+def test_charter_suffix_queries_and_live_version_preserved(tmp_path):
+    from gh3studio.metadata_intelligence import filename_review_suggestion
+    r=row(tmp_path,folder='Example Band - Example Song (Live) (Neversoft)')
+    assert ('Example Band','Example Song (Live)') in candidates(r)
+    assert ('Example Band','Example Song') not in candidates(r)
+    assert filename_review_suggestion(r)['Name']=='Example Song (Live)'
+    r=row(tmp_path,folder='Example Band - Example Song (UnknownCharter)')
+    assert ('Example Band','Example Song') in candidates(r)
+    assert filename_review_suggestion(r)['Name']=='Example Song (UnknownCharter)'
+    r=row(tmp_path,folder='Example Band - Example Song (Neversoft, Yhughu (6 Fret))')
+    assert ('Example Band','Example Song') in candidates(r)
+    assert filename_review_suggestion(r)['Name']=='Example Song'
+
+
+def test_transient_failure_retries_then_caches(tmp_path):
+    from urllib.error import HTTPError
+    ledger=Ledger(tmp_path/'ledger.sqlite3');calls=[];waits=[]
+    class Response:
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def read(self,*args):
+            return json.dumps({'recordings':[{'title':'Cliffs of Dover','artist-credit':[{'name':'Eric Johnson'}]}]}).encode()
+    def opener(request,timeout):
+        calls.append(timeout)
+        if len(calls)==1:raise HTTPError(request.full_url,503,'Busy',{'Retry-After':'4'},None)
+        return Response()
+    client=MusicBrainz(ledger,opener)
+    client.wait_until=lambda deadline,cancel: waits.append(deadline) is None and not cancel()
+    matches=client.search('Eric Johnson','Cliffs of Dover')
+    assert len(matches)==1 and calls==[15,15]
+    assert waits[1]>waits[0]+3
+    assert client.stats=={'requests':2,'retries':1,'cache_hits':0}
+    assert ledger.service_retry_at('musicbrainz')==0
+    assert client.search('Eric Johnson','Cliffs of Dover')==matches
+    assert client.stats['cache_hits']==1 and len(calls)==2
+
+
+def test_long_retry_after_persists_cooldown(tmp_path):
+    from urllib.error import HTTPError
+    import time
+    ledger=Ledger(tmp_path/'ledger.sqlite3');calls=[]
+    def opener(request,timeout):
+        calls.append(timeout)
+        raise HTTPError(request.full_url,429,'Rate limited',{'Retry-After':'90'},None)
+    client=MusicBrainz(ledger,opener)
+    for instance in (client,None):
+        if instance is None:instance=MusicBrainz(ledger,opener)
+        try:instance.search('Eric Johnson','Cliffs of Dover')
+        except OSError as exc:assert 'cooldown' in str(exc)
+        else:assert False,'Expected provider cooldown'
+    assert len(calls)==1 and ledger.service_retry_at('musicbrainz')>time.time()+80
+
+
+def test_cancel_during_retry_does_not_cache_negative(tmp_path):
+    from urllib.error import URLError
+    ledger=Ledger(tmp_path/'ledger.sqlite3');calls=[]
+    def opener(request,timeout):
+        calls.append(timeout)
+        raise URLError('temporary network failure')
+    client=MusicBrainz(ledger,opener)
+    assert client.search('Eric Johnson','Cliffs of Dover',lambda:bool(calls))==[]
+    assert len(calls)==1
+    assert ledger.cached('artist:"Eric Johnson" AND recording:"Cliffs of Dover"') is None
+
+
+def test_negative_cache_expires_sooner(tmp_path):
+    import time
+    ledger=Ledger(tmp_path/'ledger.sqlite3')
+    ledger.cache('negative',[]);ledger.cache('positive',[{'Name':'Song'}])
+    with ledger.connect() as db:
+        db.execute('UPDATE lookup SET created=?',(int(time.time()-2*86400),))
+    assert ledger.cached('negative') is None
+    assert ledger.cached('positive')==[{'Name':'Song'}]

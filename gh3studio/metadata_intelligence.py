@@ -4,17 +4,21 @@ Candidate artist/title text is sent to MusicBrainz. Filename estimates and
 online matches require review. Scan-time local repairs require corroboration.
 """
 import csv
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
 import sqlite3
 import time
 import unicodedata
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from .song_identity import strip_track_number
+from . import __version__
 
 FIELDS=('Artist','Name')
 GENERIC={'','unknown','unknownartist','untitled','untitledsong','notes','guitar','song','chart','track','audio','music','mix','expert','hard','medium','easy','bass','rhythm','lead','drums','vocals','keys','crowd','preview','backing','bonussongs','songs','charts','collection'}
@@ -39,6 +43,37 @@ FILE_TRACK_PREFIX=re.compile(r'^\s*\d{1,3}\s*[-–—_]\s*')
 PACK_PREFIX=re.compile(r'^(?:tier\b|bonus songs\b|disc\s*\d+\b|cd\s*\d+\b|\[full album\]|full album\b|setlist\b|song pack\b)',re.I)
 CHARTER_SUFFIX=re.compile(r'\s*[\[(](?:charted by\s+|charter\s*:\s*)[^\])]+[\])]\s*$',re.I)
 STEM_SUFFIX=re.compile(r'(?:\s+|\s*[\[(])(?:guitar|bass|drums|vocals|rhythm|lead|keys)(?:[\])])?$',re.I)
+
+# A final parenthesized name is often a charter credit. Retain the original
+# title and try a second online query; never strip genuine version qualifiers.
+KNOWN_CHARTER=re.compile(r'^(?:neversoft|vicarious visions|overchart|charted by\b|charter\s*:|6 fret|5 fret)(?:\b|$)',re.I)
+VERSION_QUALIFIER=re.compile(r'\b(?:live|acoustic|remix|remaster(?:ed)?|version|demo|edit|instrumental|cover|feat(?:uring)?|part|radio|session)\b',re.I)
+
+def terminal_group(title):
+    title=str(title).rstrip()
+    if not title.endswith(')'):return title,''
+    depth=0
+    for i in range(len(title)-1,-1,-1):
+        if title[i]==')':depth+=1
+        elif title[i]=='(':
+            depth-=1
+            if depth==0:
+                base=title[:i].rstrip()
+                return (base,title[i+1:-1]) if usable(base) else (title,'')
+    return title,''
+
+def title_variants(title):
+    result=[]
+    alt=STEM_SUFFIX.sub('',title).strip()
+    if usable(alt) and norm(alt)!=norm(title):
+        result.append((alt,'possible instrument suffix removed'))
+    base,group=terminal_group(title)
+    if group and (KNOWN_CHARTER.search(group) or not VERSION_QUALIFIER.search(group)):
+        result.append((base,'possible charter credit removed'))
+        # Nested/stacked explicit chart labels can be peeled one additional time.
+        base2,group2=terminal_group(base)
+        if group2 and KNOWN_CHARTER.search(group2):result.append((base2,'possible charter credits removed'))
+    return result
 
 def filename_text(text):
     text=FILE_TRACK_PREFIX.sub('',str(text or '').strip())
@@ -77,8 +112,7 @@ def candidate_evidence(row):
     for label,(a,t) in source_pairs(row):
         pairs.append((label,(a,t)))
         for left,right in ((a,t),(t,a)):
-            alt=STEM_SUFFIX.sub('',right).strip()
-            if usable(alt) and norm(alt)!=norm(right):pairs.append((label+' (possible instrument suffix removed)',(left,alt)))
+            for alt,reason in title_variants(right):pairs.append((label+' ('+reason+')',(left,alt)))
     result={}
     for label,(x,y) in pairs:
         for a,t in ((x,y),(y,x)):
@@ -103,9 +137,7 @@ def title_candidates(row):
     for label,title in titles:
         if not usable(title) or PACK_PREFIX.match(title):continue
         result.setdefault(norm(title),(title,label))
-        alt=STEM_SUFFIX.sub('',title).strip()
-        if usable(alt) and norm(alt)!=norm(title):
-            result.setdefault(norm(alt),(alt,label+' (possible instrument suffix removed)'))
+        for alt,reason in title_variants(title):result.setdefault(norm(alt),(alt,label+' ('+reason+')'))
     return list(result.values())[:4]
 
 def filename_review_suggestion(row):
@@ -121,7 +153,10 @@ def filename_review_suggestion(row):
         elif split_pairs(value):return None
     if len(pairs)!=1:return None
     entry=next(iter(pairs.values()));a,t=entry['pair']
-    return {'Artist':a,'Name':t,'method':'Unverified Artist - Title estimate from '+', '.join(entry['sources'])+'; verify orientation','automatic':False}
+    base,group=terminal_group(t)
+    note=''
+    if group and KNOWN_CHARTER.search(group):t=base;note='; possible charter credit removed'
+    return {'Artist':a,'Name':t,'method':'Unverified Artist - Title estimate from '+', '.join(entry['sources'])+note+'; verify orientation and title','automatic':False}
 
 def local_suggestion(row):
     """Fill missing fields with an unambiguous orientation; don't overwrite good text."""
@@ -163,6 +198,7 @@ class Ledger:
         db=sqlite3.connect(self.path,timeout=2)
         db.execute('CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, created INTEGER, source_key TEXT, path TEXT, original TEXT, proposed TEXT, method TEXT, state TEXT)')
         db.execute('CREATE TABLE IF NOT EXISTS lookup (query TEXT PRIMARY KEY, created INTEGER, result TEXT)')
+        db.execute('CREATE TABLE IF NOT EXISTS service_state (provider TEXT PRIMARY KEY, retry_at REAL)')
         return db
     def record(self,row,proposal,state):
         try:
@@ -190,13 +226,28 @@ class Ledger:
         try:
             with self.connect() as db:
                 row=db.execute('SELECT created,result FROM lookup WHERE query=?',(query,)).fetchone()
-            if row and time.time()-row[0]<30*86400:return json.loads(row[1])
+            if row:
+                result=json.loads(row[1]);ttl=30*86400 if result else 24*3600
+                if time.time()-row[0]<ttl:return result
         except (OSError,sqlite3.Error,ValueError):pass
         return None
     def cache(self,query,result):
         try:
             with self.connect() as db:db.execute('INSERT OR REPLACE INTO lookup VALUES(?,?,?)',(query,int(time.time()),json.dumps(result,ensure_ascii=False)))
         except (OSError,sqlite3.Error):pass
+    def service_retry_at(self,provider):
+        try:
+            with self.connect() as db:
+                row=db.execute('SELECT retry_at FROM service_state WHERE provider=?',(provider,)).fetchone()
+            return float(row[0]) if row else 0
+        except (OSError,sqlite3.Error,ValueError,TypeError):return 0
+
+    def set_service_retry_at(self,provider,retry_at):
+        try:
+            with self.connect() as db:
+                db.execute('INSERT OR REPLACE INTO service_state VALUES(?,?)',(provider,retry_at))
+        except (OSError,sqlite3.Error):pass
+
     def export_csv(self,path):
         with self.connect() as db:
             records=db.execute('SELECT created,path,source_key,original,proposed,method,state FROM events ORDER BY id').fetchall()
@@ -207,23 +258,65 @@ class Ledger:
             writer.writerows([["'"+v if isinstance(v,str) and v.startswith(('=','+','-','@','\t','\r')) else v for v in row] for row in records])
 
 class MusicBrainz:
+    MIN_INTERVAL=1.5
+    SOCKET_TIMEOUT=15
+    BACKOFF=(3,8)
+    MAX_RETRY_WAIT=30
+
     def __init__(self,ledger,opener=urlopen):
         self.ledger=ledger;self.opener=opener;self.last_request=0
+        self.not_before=time.monotonic()+max(0,ledger.service_retry_at('musicbrainz')-time.time())
+        self.reset_stats()
+
+    def reset_stats(self):
+        self.stats={'requests':0,'retries':0,'cache_hits':0}
 
     @staticmethod
     def quote(value):
         return '"'+str(value).replace('\\','\\\\').replace('"','\\"')+'"'
 
+    @staticmethod
+    def retry_after(error):
+        value=error.headers.get('Retry-After') if getattr(error,'headers',None) else None
+        if value is None:return 0
+        try:
+            delay=float(value)
+            return max(0,delay) if math.isfinite(delay) else 0
+        except (TypeError,ValueError):
+            try:return max(0,parsedate_to_datetime(value).timestamp()-time.time())
+            except (TypeError,ValueError,OverflowError):return 0
+
+    def wait_until(self,deadline,cancel):
+        while time.monotonic()<deadline:
+            if cancel():return False
+            time.sleep(min(.1,max(0,deadline-time.monotonic())))
+        return not cancel()
+
     def _query(self,query,cancel):
-        while time.monotonic()-self.last_request<1.1:
-            if cancel():return None
-            time.sleep(.05)
         if cancel():return None
-        self.last_request=time.monotonic()
+        if self.not_before-time.monotonic()>self.MAX_RETRY_WAIT:
+            raise OSError(f'MusicBrainz cooldown: wait {int(self.not_before-time.monotonic())+1}s before retrying')
         url='https://musicbrainz.org/ws/2/recording/?'+urlencode({'query':query,'fmt':'json','limit':25})
-        request=Request(url,headers={'User-Agent':'GH3ChartStudio/0.19.7 (https://github.com/robertldanaher-boop/gh3-chart-studio)','Accept':'application/json'})
-        with self.opener(request,timeout=8) as response:
-            return json.loads(response.read(1024*1024))
+        request=Request(url,headers={'User-Agent':f'GH3ChartStudio/{__version__} (https://github.com/robertldanaher-boop/gh3-chart-studio)','Accept':'application/json'})
+        for attempt in range(len(self.BACKOFF)+1):
+            if not self.wait_until(max(self.last_request+self.MIN_INTERVAL,self.not_before),cancel):return None
+            self.last_request=time.monotonic();self.stats['requests']+=1
+            if attempt:self.stats['retries']+=1
+            try:
+                with self.opener(request,timeout=self.SOCKET_TIMEOUT) as response:
+                    payload=json.loads(response.read(1024*1024))
+                self.not_before=0
+                self.ledger.set_service_retry_at('musicbrainz',0)
+                return payload
+            except (HTTPError,URLError,TimeoutError,ConnectionError) as exc:
+                if isinstance(exc,HTTPError) and exc.code not in (408,429,500,502,503,504):raise
+                delay=self.retry_after(exc)
+                if attempt>=len(self.BACKOFF) or delay>self.MAX_RETRY_WAIT:
+                    self.not_before=time.monotonic()+max(self.MAX_RETRY_WAIT,delay)
+                    self.ledger.set_service_retry_at('musicbrainz',time.time()+max(self.MAX_RETRY_WAIT,delay))
+                    raise OSError(f'{exc}; MusicBrainz cooldown {max(self.MAX_RETRY_WAIT,delay):.0f}s') from exc
+                self.not_before=time.monotonic()+max(self.BACKOFF[attempt],delay)
+                self.ledger.set_service_retry_at('musicbrainz',time.time()+max(self.BACKOFF[attempt],delay))
 
     @staticmethod
     def recordings(payload):
@@ -235,7 +328,7 @@ class MusicBrainz:
     def search(self,artist,title,cancel=lambda:False):
         query='artist:'+self.quote(artist)+' AND recording:'+self.quote(title)
         cached=self.ledger.cached(query)
-        if cached is not None:return cached
+        if cached is not None:self.stats['cache_hits']+=1;return cached
         payload=self._query(query,cancel)
         if payload is None:return []
         exact={}
@@ -248,12 +341,13 @@ class MusicBrainz:
         query='recording:'+self.quote(title)
         cache_key='title-only-v1:'+query
         cached=self.ledger.cached(cache_key)
-        if cached is not None:return cached
+        if cached is not None:self.stats['cache_hits']+=1;return cached
         payload=self._query(query,cancel)
         if payload is None:return []
         records=payload.get('recordings',[])
         count=payload.get('count')
-        if not isinstance(count,int) or count>len(records):return []
+        if not isinstance(count,int) or count>len(records):
+            self.ledger.cache(cache_key,[]);return []
         exact={}
         for credit,name in self.recordings(payload):
             if norm(name)==norm(title):
