@@ -1,3 +1,7 @@
+# v0.19.7.dev24 — Missing Medium issue selection and song-list repaint
+
+- Select by issue now includes all positively flagged, nonduplicate Missing Medium songs, including songs with other issues. Selection preserves authored Medium and existing generation approval. Return to the full list when no missing Medium remains. Queue viewport refreshes once after population, sorting, filtering, resize, show and docking, without reinspection or changing selections. Added regression coverage; the reported Windows hover-only display needs real-machine confirmation.
+
 # v0.19.7.dev23 — Online metadata review and approval feedback
 
 - Report matched, unresolved, and unchecked metadata results; show per-song lookup outcome in review tooltips. Apply only valid title/artist corrections, verify reinspection retained them, report remaining blockers, and reset an empty Metadata required filter. Restore previous human-approved metadata for identical chart/audio bytes on later scans; originals remain untouched. Added mocked online lookup through approval and fresh-scan regression test. Windows CI/public download verification pending.

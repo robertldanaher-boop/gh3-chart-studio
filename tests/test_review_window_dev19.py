@@ -1,6 +1,6 @@
 """dev19: a scan checks only songs needing no special handling; "Select by issue"
 checks and shows one issue type; the review list pops out into its own window."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QEvent, QObject
 from PySide6.QtWidgets import QApplication
 from gh3studio.cleaner_gui import selection_group, READY_GROUP
 from gh3studio.gui import Window
@@ -137,6 +137,11 @@ def test_clean_prompts_and_generates_only_missing_medium(tmp_path,app):
         assert by_name['Missing']['missing_medium'] and not by_name['Authored']['missing_medium']
         index=panel.filter.findText('Missing Medium');panel.filter.setCurrentIndex(index)
         assert visible_names(panel)=={'Missing'}
+        group=panel.select_issue.findData('Missing Medium')
+        assert group>=0 and panel.select_issue.itemText(group)=='Missing Medium (1)'
+        panel.issue_group_chosen(group)
+        assert checked_names(panel)=={'Missing'} and visible_names(panel)=={'Missing'}
+        assert 'Generate challenging Medium' in panel.status.text()
         authored=by_name['Authored']
         panel.generate_medium.setChecked(True)
         assert panel.settings_pending() and not w.busy()
@@ -146,5 +151,54 @@ def test_clean_prompts_and_generates_only_missing_medium(tmp_path,app):
         assert by_name['Missing']['difficulty_generation']['Medium']['source']=='Expert'
         assert not by_name['Missing']['missing_medium']
         assert not panel.settings_pending()
+        assert panel.select_issue.findData('Missing Medium')==-1
+        assert panel.group_view is None and visible_names(panel)=={'Missing','Authored'}
+        assert checked_names(panel)=={'Missing'}
     finally:
+        w.close()
+
+
+def test_missing_medium_is_an_additional_issue_not_a_blocker_replacement(tmp_path,app):
+    w,panel=scan(tmp_path,app)
+    try:
+        group=panel.select_issue.findData('Missing Medium')
+        assert group>=0
+        # All source charts have no authored Medium, including the audio blocker.
+        # An unparseable/blocked row may lack a Medium determination; select
+        # exactly those positively flagged by inspection.
+        expected={r['metadata']['Name'] for r in panel.rows if r.get('missing_medium') and not r.get('duplicate_of')}
+        panel.issue_group_chosen(group)
+        assert checked_names(panel)==expected and visible_names(panel)==expected
+        assert panel.select_issue.findData('Audio required')>=0
+    finally:
+        w.close()
+
+
+def test_song_queue_repaints_without_hover_after_filter_sort_and_docking(tmp_path,app):
+    w,panel=scan(tmp_path,app)
+    class PaintProbe(QObject):
+        def __init__(self):
+            super().__init__()
+            self.paints=0
+        def eventFilter(self,obj,event):
+            if event.type()==QEvent.Paint:self.paints+=1
+            return False
+    probe=PaintProbe()
+    panel.table.viewport().installEventFilter(probe)
+    try:
+        before=checked_names(panel)
+        rows=panel.rows
+        for action in (lambda:panel.sort_queue_by_column(1),
+                       lambda:panel.search.setText('Plain'),
+                       lambda:panel.search.clear(),
+                       panel.pop_out_queue,
+                       panel.dock_queue):
+            probe.paints=0
+            action()
+            app.processEvents()
+            assert probe.paints>0
+            assert panel.rows is rows and checked_names(panel)==before
+        assert visible_names(panel)=={'Plain A','Plain B','No Audio'}
+    finally:
+        panel.table.viewport().removeEventFilter(probe)
         w.close()

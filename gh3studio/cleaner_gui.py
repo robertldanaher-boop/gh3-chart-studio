@@ -1,7 +1,7 @@
 """Guided review queue for one song folder or a recursive collection."""
 import json
 from pathlib import Path
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QUrl, QTimer
 from PySide6.QtGui import QDesktopServices,QColor,QBrush
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QTableWidget,QTableWidgetItem,QTextEdit,QCheckBox,QFileDialog,QDialog,QFormLayout,QLineEdit,QDialogButtonBox,QScrollArea,QSplitter,QHeaderView,QComboBox,QTabWidget,QSizePolicy,QMenu)
 from .cleaner import PROCESS_MIN_SONGS,reinspect_collection,scan_charts,discover_charts,inspect_groups,inspect_chart,export_cleaned,normalize_source_roots,mark_duplicates,export_destinations,audio_plan,planned_song_info_changes
@@ -75,6 +75,7 @@ def special_handling(row):
 
 
 READY_GROUP='Ready, no special handling'
+MISSING_MEDIUM_GROUP='Missing Medium'
 
 
 def selection_group(row):
@@ -83,6 +84,43 @@ def selection_group(row):
     if category!='Ready':return category
     reason=special_handling(row) or next((NOTABLE_ACTIONS[c['action']] for c in row.get('changes',[]) if c.get('action') in NOTABLE_ACTIONS),'')
     return f'Ready · {reason}' if reason else READY_GROUP
+
+
+def selection_groups(row):
+    """Missing Medium is an additional issue, not a replacement for blockers."""
+    groups=[selection_group(row)]
+    if row.get('missing_medium') and not row.get('duplicate_of'):
+        groups.append(MISSING_MEDIUM_GROUP)
+    return groups
+
+
+class SongQueueTable(QTableWidget):
+    """Refresh the entire viewport once the queued layout updates have settled."""
+    def __init__(self,*args):
+        super().__init__(*args)
+        self._refresh_timer=QTimer(self)
+        self._refresh_timer.setSingleShot(True)
+        self._refresh_timer.timeout.connect(self.refresh_viewport)
+
+    def schedule_refresh(self):
+        if not self._refresh_timer.isActive():
+            self._refresh_timer.start(0)
+
+    def refresh_viewport(self):
+        if not self.isVisible() or not self.updatesEnabled():return
+        # A full viewport repaint is intentional: partial dirty regions can leave
+        # Windows Qt rows blank until the mouse passes over them.
+        self.viewport().update()
+        self.viewport().repaint()
+        self.horizontalHeader().viewport().update()
+
+    def showEvent(self,event):
+        super().showEvent(event)
+        if hasattr(self,'_refresh_timer'):self.schedule_refresh()
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        if hasattr(self,'_refresh_timer'):self.schedule_refresh()
 
 
 class ReviewWindow(QDialog):
@@ -208,7 +246,7 @@ class CleanerPanel(QWidget):
         self.group_view=None
         self.selection_summary=QLabel();self.selection_summary.setObjectName('muted');self.selection_summary.setWordWrap(True);queue.addWidget(self.selection_summary)
         split=QSplitter(Qt.Horizontal);split.setMinimumHeight(220);split.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Ignored);queue.addWidget(split,1);self.queue_split=split
-        self.table=QTableWidget(0,5);self.table.setHorizontalHeaderLabels(['Use','Song','Artist','Status / action needed','Source'])
+        self.table=SongQueueTable(0,5);self.table.setHorizontalHeaderLabels(['Use','Song','Artist','Status / action needed','Source'])
         self.table.setColumnHidden(4,True);self.table.verticalHeader().hide();self.table.verticalHeader().setDefaultSectionSize(36);self.table.setAlternatingRowColors(True);self.table.setShowGrid(False)
         self.table.setColumnWidth(0,44);self.table.setColumnWidth(1,175);self.table.setColumnWidth(2,120)
         self.table.horizontalHeader().setSectionResizeMode(3,QHeaderView.Stretch)
@@ -314,7 +352,9 @@ class CleanerPanel(QWidget):
             return (row['metadata'].get('Name' if column==1 else 'Artist','').casefold(),i)
         header=self.table.verticalHeader()
         for visual,logical in enumerate(sorted(range(len(self.rows)),key=key)):
-            header.moveSection(header.visualIndex(logical),visual)
+            current=header.visualIndex(logical)
+            if current!=visual:header.moveSection(current,visual)
+        self.table.schedule_refresh()
     def song_context_menu(self,pos):
         index=self.table.indexAt(pos)
         if self.owner.busy():return
@@ -726,7 +766,7 @@ class CleanerPanel(QWidget):
         else:
             screen=self.screen().availableGeometry() if self.screen() else None
             window.resize(min(1400,screen.width()-80) if screen else 1200,min(900,screen.height()-80) if screen else 800)
-        window.show();window.raise_()
+        window.show();window.raise_();self.table.schedule_refresh()
     def dock_queue(self,from_window=False):
         """Put the review list back into this page."""
         window=self.review_window
@@ -740,12 +780,12 @@ class CleanerPanel(QWidget):
         self.pop_out_button.setText('Pop Out');self.pop_out_button.setAccessibleName('Pop out song list')
         self.queue_placeholder.hide();self.queue_area.show()
         if not from_window:window.close()
-        window.deleteLater()
+        window.deleteLater();self.table.schedule_refresh()
     def refresh_issue_groups(self):
         """Fill "Select by issue" with the issue types in this review and their counts."""
         counts={}
         for row in self.rows:
-            group=selection_group(row);counts[group]=counts.get(group,0)+1
+            for group in selection_groups(row):counts[group]=counts.get(group,0)+1
         order=lambda g:(0 if g==READY_GROUP else 1 if g.startswith('Ready · ') else 2,g)
         self.select_issue.blockSignals(True);self.select_issue.clear()
         self.select_issue.addItem('Choose an issue type…',None)
@@ -765,14 +805,15 @@ class CleanerPanel(QWidget):
         self.table.blockSignals(True)
         picked=0
         for i,row in enumerate(self.rows):
-            use=selection_group(row)==group
+            use=group in selection_groups(row)
             picked+=use
             self.table.item(i,0).setCheckState(Qt.Checked if use else Qt.Unchecked)
         self.table.blockSignals(False)
         self.group_view=group
         self.filter.blockSignals(True);self.filter.setCurrentIndex(0);self.filter.blockSignals(False)
         self.approve.setChecked(False);self.selection_changed();self.filter_rows();self.refresh_issue_groups()
-        note=(' Duplicates and time-signature tests are not part of a normal export.' if group in ('Duplicate','Time signature review') else
+        note=(' Enable Generate challenging Medium, then apply settings to review the generated tracks.' if group==MISSING_MEDIUM_GROUP else
+              ' Duplicates and time-signature tests are not part of a normal export.' if group in ('Duplicate','Time signature review') else
               ' These songs are blocked until fixed; fix them, then export.' if not group.startswith('Ready') else
               ' Approve the reviewed changes, then export.')
         self.status.setText(f'Checked and showing {picked} '+('song' if picked==1 else 'songs')+f': {group}.'+note)
@@ -785,12 +826,13 @@ class CleanerPanel(QWidget):
         for i,row in enumerate(self.rows):
             text=' '.join([row['path'],*row['metadata'].values()]).casefold()
             duplicate=bool(row.get('duplicate_of'))
-            visible=(self.group_view is None or selection_group(row)==self.group_view) and (not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate and not row.get('meter_test')) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate) or (mode==4 and bool(row.get('meter_test')) and not duplicate) or (mode==5 and bool(row.get('high_note_count_test')) and not duplicate) or (mode==6 and issue_category(row)[0]==0) or (mode==7 and issue_category(row)[0]==1) or (mode==8 and issue_category(row)[0]==3) or (mode==9 and bool(row.get('missing_medium')) and not duplicate))
+            visible=(self.group_view is None or self.group_view in selection_groups(row)) and (not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate and not row.get('meter_test')) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate) or (mode==4 and bool(row.get('meter_test')) and not duplicate) or (mode==5 and bool(row.get('high_note_count_test')) and not duplicate) or (mode==6 and issue_category(row)[0]==0) or (mode==7 and issue_category(row)[0]==1) or (mode==8 and issue_category(row)[0]==3) or (mode==9 and bool(row.get('missing_medium')) and not duplicate))
             self.table.setRowHidden(i,not visible)
         if self.table.currentRow()>=0 and self.table.isRowHidden(self.table.currentRow()):
             self.table.clearSelection();self.table.setCurrentCell(-1,-1)
             for i in range(len(self.rows)):
                 if not self.table.isRowHidden(i):self.table.selectRow(i);break
+        self.table.schedule_refresh()
     def selection_changed(self,*args):
         if hasattr(self,'skip_button'):self.skip_button.hide()  # the offer was for the previous selection
         checked=sum(self.table.item(i,0) is not None and self.table.item(i,0).checkState()==Qt.Checked for i in range(len(self.rows)))
@@ -816,7 +858,7 @@ class CleanerPanel(QWidget):
             if ready_only and reason:left_out[reason]=left_out.get(reason,0)+1
             use=checked and not row.get('meter_test') and not row.get('duplicate_of') and not reason
             self.table.item(i,0).setCheckState(Qt.Checked if use else Qt.Unchecked)
-        self.table.blockSignals(False);self.approve.setChecked(False);self.selection_changed()
+        self.table.blockSignals(False);self.approve.setChecked(False);self.selection_changed();self.table.schedule_refresh()
         if ready_only:
             picked=sum(self.table.item(i,0).checkState()==Qt.Checked for i in range(len(self.rows)))
             self.status.setText(f'Checked {picked} songs that need no special handling.'
@@ -1154,6 +1196,11 @@ class CleanerPanel(QWidget):
         self.table.blockSignals(False);self.skip_button.hide()
         self.render_song_info();self.sort_queue_by_column(3)
         if 0<=current<len(self.rows):self.table.setCurrentCell(current,self.table.currentColumn() if self.table.currentColumn()>=0 else 0)
+        # Once all missing Medium tracks have been repaired, return to the full list.
+        if self.group_view==MISSING_MEDIUM_GROUP or self.filter.currentIndex()==9:
+            if not any(MISSING_MEDIUM_GROUP in selection_groups(r) for r in self.rows):
+                self.group_view=None
+                previous=self.filter.blockSignals(True);self.filter.setCurrentIndex(0);self.filter.blockSignals(previous)
         self.show_details();self.selection_changed();self.filter_rows();self.refresh_issue_groups()
     def song_info_entries(self):
         """(row index, change) for every song-info edit in the queue, in queue order."""
