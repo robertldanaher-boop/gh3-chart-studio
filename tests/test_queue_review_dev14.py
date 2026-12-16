@@ -110,3 +110,26 @@ def test_metadata_bulk_apply_revalidates_all_rows(app,tmp_path,monkeypatch):
         assert 'Metadata applied: 12' in p.status.text()
         assert all(p.table.item(i,0).checkState()==Qt.Checked for i in range(12))
     finally:w.close()
+
+
+def test_metadata_service_error_preserves_matches_and_marks_unchecked(app,tmp_path,monkeypatch):
+    import gh3studio.metadata_intelligence as mi
+    from urllib.error import HTTPError
+    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path/'appdata'))
+    root=tmp_path/'pack'
+    for n in range(3):fixture(root/f'Song {n}',metadata={'Name':f'Title {n}','Artist':''})
+    calls=[]
+    def identify(row,ledger,online,cancel):
+        calls.append(row)
+        if len(calls)==1:return {'Artist':'Verified Artist','Name':row['metadata']['Name'],'method':'exact','automatic':False}
+        raise HTTPError('https://musicbrainz.org/',503,'Service unavailable',None,None)
+    monkeypatch.setattr(mi,'identify',identify)
+    w=Window();p=w.cleaner
+    try:
+        p.scan(root);wait(w)
+        p.start_metadata_lookup(list(enumerate(p.rows)));wait(w)
+        assert len(calls)==2 and len(p.metadata_suggestions)==1
+        assert '1 matched; 0 unresolved; 2 not checked' in p.status.text()
+        assert 'HTTP Error 503' in p.status.text()
+        assert sum('Not checked' in v for v in p.metadata_lookup_outcomes.values())==2
+    finally:w.close()

@@ -410,13 +410,14 @@ class CleanerPanel(QWidget):
         from .metadata_intelligence import Ledger,MusicBrainz,identify,candidates
         ledger=Ledger();client=MusicBrainz(ledger)
         def work(cancel):
-            results=[];outcomes={};failures=0;processed=0
+            results=[];outcomes={};failure='';processed=0
             for i,row in targets:
                 if cancel():break
                 try:
                     suggestion=identify(row,ledger,client,cancel)
-                except (OSError,ValueError):
-                    failures+=1;break  # stop on network/service error, retain completed work
+                except (OSError,ValueError) as exc:
+                    failure=(type(exc).__name__+': '+str(exc)).replace('\n',' ')[:240]
+                    break  # retain completed work; do not call a service error 'no match'
                 if suggestion:
                     ledger.record(row,suggestion,'suggested')
                     results.append((i,suggestion));outcomes[i]='Match found — review and apply'
@@ -425,19 +426,23 @@ class CleanerPanel(QWidget):
                     outcomes[i]='No unique exact match — enter title and artist manually' if candidates(row) else 'Not enough identifying information — enter title and artist manually'
                 processed+=1
                 if self.owner.worker:self.owner.worker.progress.emit(processed,len(targets),Path(row['path']).parent.name)
-            return results,outcomes,failures
+            return results,outcomes,failure
         def ready(result):
-            results,outcomes,failures=result
+            results,outcomes,failure=result
             self.metadata_suggestions.update(results)
             for i in outcomes:
                 if outcomes[i].startswith(('No unique','Not enough')):self.metadata_suggestions.pop(i,None)
             self.metadata_lookup_outcomes.update(outcomes)
+            if failure:
+                self.owner.log_line('METADATA_LOOKUP_STOPPED '+failure)
+                for i,_ in targets:
+                    if i not in outcomes:self.metadata_lookup_outcomes[i]='Not checked — online service error: '+failure
             self.render_metadata_review()
             self.detail_tabs.setCurrentWidget(self.metadata_page)
             unresolved=len(outcomes)-len(results)
             self.status.setText(f'{len(results)} matched; {unresolved} unresolved; {len(targets)-len(outcomes)} not checked. '
                                 +'Review matched values and click Apply metadata corrections. Unresolved songs still need a title and artist.'
-                                +(' Online lookup stopped on a service error; completed results retained.' if failures else ''))
+                                +(' Online lookup stopped: '+failure+'. Completed results retained; retry lookup when the service is available.' if failure else ''))
         self.owner.run_job('Identifying song metadata…',work,ready,True)
     def render_metadata_review(self):
         self.metadata_review_rows=[i for i,r in enumerate(self.rows) if issue_category(r)[0]==0 or i in getattr(self,'metadata_suggestions',{})]

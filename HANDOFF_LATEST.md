@@ -1,3 +1,7 @@
+# v0.19.7.dev27 — Portable bytecode cache safety and metadata service diagnostics
+
+- Portable ZIP timestamps now use the source commit timestamp instead of a fixed date for every release. Startup clears only project bytecode caches before verifying changed source, avoiding stale version labels or mixed code when extracting over older releases. Metadata lookup retains completed matches and surfaces/logs the actual service failure and unchecked rows instead of a generic error. No changes to chart handling or metadata matching policy. Includes Dev26 model-view song-list redesign; real-machine rendering and Windows CI validation remain pending.
+
 # v0.19.7.dev26 — Stable song-list model and row interaction
 
 - Replaces moved-header QTableWidget sorting with a QTableView backed by a stable source model and sort/filter proxy. All worker, metadata, issue and check operations stay keyed to source row identity. Filtering commits once per batch; right-click, double-click and keyboard selection map visual indexes back to the source. Removes the previous repaint timer workaround and uses a square table surface. Adds 1,232-row regression exercising viewport rendering, click/keyboard interaction, sorting, filtering and docking. Existing compatibility and export rules unchanged. Windows CI and real-machine rendering confirmation pending.

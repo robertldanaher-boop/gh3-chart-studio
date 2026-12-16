@@ -137,3 +137,17 @@ def test_test_suite_key_rechecks_source_and_tests(tmp_path):
     (tmp_path/'tests'/'test_core.py').write_text('assert True')
     assert first!=test_suite_key(tmp_path,'python','pkgs')
     assert first!=test_suite_key(tmp_path,'python','changed-pkgs')
+
+
+def test_project_bytecode_cleanup_preserves_dependencies_and_sources(tmp_path):
+    from tools.startup_windows import purge_project_bytecode
+    for folder in ('gh3studio','tools','tests','.venv/Lib/site-packages/dependency'):
+        directory=tmp_path/folder
+        cache=directory/'__pycache__';cache.mkdir(parents=True)
+        (cache/'old.pyc').write_bytes(b'cached')
+        (directory/'source.py').write_text('value=1')
+    assert purge_project_bytecode(tmp_path)==3
+    for folder in ('gh3studio','tools','tests'):
+        assert not (tmp_path/folder/'__pycache__').exists()
+        assert (tmp_path/folder/'source.py').read_text()=='value=1'
+    assert (tmp_path/'.venv/Lib/site-packages/dependency/__pycache__/old.pyc').exists()

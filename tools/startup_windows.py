@@ -7,6 +7,7 @@ from pathlib import Path
 import queue
 import random
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -43,6 +44,23 @@ def load_history(path):
 
 def cache_key(root,python):
     return hashlib.sha256((root/'requirements-windows.lock').read_bytes()+str(python).encode()).hexdigest()
+
+
+def purge_project_bytecode(root):
+    """Discard only project caches before validating changed source files.
+
+    Old portable ZIPs used a single fixed timestamp, so extracting over a
+    previous version could leave bytecode with matching timestamp and size.
+    Never touch dependencies, source files, the collection or exported songs.
+    """
+    removed=0
+    for folder in ('gh3studio','tools','tests'):
+        base=root/folder
+        if base.is_dir():
+            for cache in list(base.rglob('__pycache__')):
+                if cache.is_dir() and not cache.is_symlink():
+                    shutil.rmtree(cache);removed+=1
+    return removed
 
 
 def test_suite_key(root,python,packages):
@@ -171,6 +189,8 @@ class Startup:
             if verified and not force_tests:
                 self.write('Full tests already passed for unchanged code and dependencies; reusing verified result. Set GH3_RUN_TESTS=1 to run them again.')
             else:
+                removed=purge_project_bytecode(self.root)
+                self.write(f'Changed source or requested verification: cleared {removed} project bytecode cache(s).')
                 env=dict(os.environ,QT_QPA_PLATFORM='offscreen',PYTHONUNBUFFERED='1')
                 self.command([str(python),'-u','-m','pytest','-v','--tb=short','-o','faulthandler_timeout=60'],env)
                 # Only stamp after the entire suite succeeds. Any code/dependency
