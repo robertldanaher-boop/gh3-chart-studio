@@ -253,7 +253,9 @@ class CleanerPanel(QWidget):
         self.metadata_review_rows=[]
         self.metadata_apply=QPushButton('Apply metadata corrections')
         self.metadata_apply.clicked.connect(self.apply_metadata_review)
-        metadata_actions=QVBoxLayout();metadata_layout.addLayout(metadata_actions);metadata_actions.addWidget(self.metadata_apply)
+        metadata_actions=QVBoxLayout();metadata_layout.addLayout(metadata_actions)
+        self.metadata_hint=QLabel();self.metadata_hint.setWordWrap(True);self.metadata_hint.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred);self.metadata_hint.setObjectName('muted');metadata_actions.addWidget(self.metadata_hint)
+        metadata_actions.addWidget(self.metadata_apply)
         self.metadata_lookup=QPushButton('Identify metadata online…');self.metadata_lookup.clicked.connect(self.identify_metadata);metadata_actions.addWidget(self.metadata_lookup)
         self.metadata_ledger=QPushButton('Export metadata ledger…');self.metadata_ledger.clicked.connect(self.export_metadata_ledger);metadata_actions.addWidget(self.metadata_ledger)
         self.results=QTextEdit();self.results.setReadOnly(True);self.results.setPlainText('Your cleanup results and log location will appear here.');self.detail_tabs.addTab(self.results,'Results')
@@ -395,7 +397,7 @@ class CleanerPanel(QWidget):
             Ledger().export_csv(path);self.status.setText('Metadata ledger saved: '+path)
         except Exception as exc:self.status.setText('Could not export metadata ledger: '+str(exc))
     def identify_metadata(self):
-        if self.owner.busy() or not self.require_applied_settings():return
+        if not self.require_metadata_review():return
         from .metadata_intelligence import Ledger,MusicBrainz,identify,candidates
         from PySide6.QtWidgets import QMessageBox
         targets=[(i,r) for i,r in enumerate(self.rows) if not r.get('duplicate_of') and not r.get('manual_metadata') and (issue_category(r)[0]==0 or candidates(r))]
@@ -464,7 +466,10 @@ class CleanerPanel(QWidget):
                 table.setItem(line,col,item)
         self.detail_tabs.setTabText(self.detail_tabs.indexOf(self.metadata_page),f'Metadata review ({len(self.metadata_review_rows)})')
     def apply_metadata_review(self):
-        if self.owner.busy() or not self.require_applied_settings():return
+        if not self.require_metadata_review():return
+        # Revalidate metadata against the last applied options. A queued Medium
+        # generation or SysEx change belongs to Apply settings, not this action.
+        reviewed_options=dict(self._applied_options) if self._applied_options is not None else self.inspection_options()
         from .metadata_intelligence import Ledger,missing_required_metadata
         targets=[];incomplete=0;incomplete_drafts={}
         for line,i in enumerate(self.metadata_review_rows):
@@ -513,10 +518,11 @@ class CleanerPanel(QWidget):
             self.status.setText(f'Metadata applied: {applied}; {ready} ready to export; {applied-ready} have other issues; '
                                 f'{still_missing} still missing metadata'
                                 +(f'; {not_applied} corrections not retained — retry' if not_applied else '')
-                                +(f'; {not_saved} approvals could not be saved to the ledger' if not_saved else '')+'. Review before export.')
+                                +(f'; {not_saved} approvals could not be saved to the ledger' if not_saved else '')+'. Review before export.'
+                                +(' Chart settings remain pending; apply them before export.' if self.settings_pending() else ''))
         self.reinspect(targets,'Applying metadata corrections to selected songs…',
             'Updated {updated} metadata reviews; {remaining} still need attention.',
-            fresh=True,atomic_compatibility=True,on_complete=complete)
+            fresh=True,atomic_compatibility=True,on_complete=complete,options_override=reviewed_options)
 
     def inspection_options(self):
         options=dict(strip_guitar_sysex=self.sysex_cleanup.isChecked(),
@@ -551,10 +557,34 @@ class CleanerPanel(QWidget):
                                    'Check the approval above when you are ready to export.' if self.rows else
                                    'Choose a collection to review before approving.')
         self.export_button.setEnabled(not busy and bool(self.rows) and not pending)
-        for widget in (self.metadata_action,self.metadata_apply,self.metadata_lookup,self.metadata_ledger,self.metadata_review,self.audio_action,self.chart_action,
+        for widget in (self.metadata_action,self.audio_action,self.chart_action,
                        self.test_export_button,self.meter_test_button,self.skip_button):
             widget.setEnabled(not busy and not pending)
+        self.update_metadata_gate()
         self.update_song_actions()
+
+    def metadata_block_reason(self):
+        if self.owner.busy():return 'Wait for the current operation to finish.'
+        if not self.rows:return 'Choose and scan a song collection first.'
+        if self._adopted_pending or self._shared_corrections:
+            return 'Apply settings & update review first: source or shared song corrections are pending.'
+        return ''
+
+    def update_metadata_gate(self):
+        reason=self.metadata_block_reason()
+        for widget in (self.metadata_apply,self.metadata_lookup,self.metadata_review):
+            widget.setEnabled(not reason)
+        self.metadata_apply.setToolTip(reason or 'Apply reviewed artist/title corrections to the affected songs only.')
+        self.metadata_lookup.setToolTip(reason or 'Assess filename evidence and look up unresolved artist/title identities online.')
+        self.metadata_ledger.setEnabled(not self.owner.busy())
+        hint=reason or ('Metadata review is available now. Chart settings remain pending until you apply them separately.' if self.settings_pending() else '')
+        self.metadata_hint.setText(hint)
+        self.metadata_hint.setVisible(bool(hint))
+
+    def require_metadata_review(self):
+        reason=self.metadata_block_reason()
+        if reason:self.status.setText(reason);return False
+        return True
 
     def approval_changed(self,checked):
         if not checked:return
@@ -674,14 +704,14 @@ class CleanerPanel(QWidget):
         self.reinspect(targets,f'Rechecking {len(targets)} affected songs only; other scan results remain unchanged.',
                        'Updated {updated} affected songs without rescanning the collection: {cleared} newly ready, {remaining} still blocked. Review changes and approve before export.',
                        check_repaired=True,fresh=True,atomic_compatibility=True)
-    def reinspect(self,targets,start_message,done_message,check_repaired=False,fresh=False,atomic_compatibility=False,on_complete=None):
+    def reinspect(self,targets,start_message,done_message,check_repaired=False,fresh=False,atomic_compatibility=False,on_complete=None,options_override=None):
         """Re-run inspection for [(index,row)] with current options; update rows in place.
 
         fresh=True re-detects song details and audio like a new scan, keeping only what
         the user chose (Edit song details / Choose audio / Choose chart). Otherwise the
         row's current details and audio are passed through (compatibility refresh).
         """
-        options=self.inspection_options()
+        options=dict(options_override) if options_override is not None else self.inspection_options()
         self.approve.setChecked(False)
         self.status.setText(start_message)
         if not atomic_compatibility:

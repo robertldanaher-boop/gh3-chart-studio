@@ -1,3 +1,7 @@
+# v0.19.7.dev29 — Independent metadata review controls
+
+- Metadata identification and reviewed corrections remain available while ordinary chart compatibility settings are pending. Metadata corrections revalidate only affected songs using the last applied chart options; pending Medium generation or other chart changes remain separate, and export stays blocked until applied. Busy, empty or stale shared/adopted queues display an actionable explanation. Added regression for metadata lookup, application and subsequent optional Medium generation. Windows validation pending.
+
 # v0.19.7.dev28 — Filename-assisted metadata review
 
 - Meaningful chart/audio filenames and song folders supply explicit artist/title candidates, with track prefixes and charter annotations handled conservatively. Generic instrument stems and pack/tier labels are excluded. Title-only MusicBrainz suggestions require complete uniquely matching results; possible instrument suffixes are only alternative queries. Explicit unverified filename estimates remain review-only, and conflicting pairs are not guessed. Metadata review displays evidence/confidence and local assessment continues on service failure. No automatic album/year guesses. Windows CI and real-machine confirmation pending.

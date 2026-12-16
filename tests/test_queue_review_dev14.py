@@ -157,3 +157,36 @@ def test_filename_estimate_visible_and_review_only_during_service_failure(app,tm
         p.metadata_apply.click();wait(w)
         assert p.rows[0]['metadata']['Artist']=='Example Band' and not p.rows[0]['errors']
     finally:w.close()
+
+
+def test_metadata_lookup_and_apply_available_with_pending_medium(app,tmp_path,monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    import gh3studio.metadata_intelligence as mi
+    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path/'appdata'))
+    root=tmp_path/'pack'
+    fixture(root/'Missing',metadata={'Name':'Example Title','Artist':''})
+    fixture(root/'Other',metadata={'Name':'Other Title','Artist':'Other Artist'})
+    monkeypatch.setattr(mi,'identify',lambda row,ledger,online,cancel: {'Artist':'Verified Artist','Name':row['metadata']['Name'],'method':'exact','automatic':False})
+    monkeypatch.setattr(QMessageBox,'question',lambda *args:QMessageBox.Yes)
+    w=Window();p=w.cleaner
+    try:
+        p.scan(root);wait(w)
+        original={r['metadata']['Name']:r for r in p.rows}
+        p.generate_medium.setChecked(True)
+        assert p.settings_pending() and p.apply_settings_button.isEnabled()
+        assert p.metadata_lookup.isEnabled() and p.metadata_apply.isEnabled()
+        assert 'Chart settings remain pending' in p.metadata_hint.text()
+        p.metadata_lookup.click();wait(w)
+        assert p.metadata_apply.isEnabled()
+        p.metadata_apply.click();wait(w)
+        rows={r['metadata']['Name']:r for r in p.rows}
+        assert rows['Example Title']['metadata']['Artist']=='Verified Artist'
+        assert rows['Example Title']['missing_medium']
+        assert rows['Other Title'] is original['Other Title']
+        assert p.settings_pending() and not p.export_button.isEnabled()
+        assert 'Chart settings remain pending' in p.status.text()
+        p.apply_settings_button.click();wait(w)
+        assert not p.settings_pending()
+        assert all(not r['missing_medium'] for r in p.rows)
+        assert next(r for r in p.rows if r['metadata']['Name']=='Example Title')['metadata']['Artist']=='Verified Artist'
+    finally:w.close()

@@ -1,4 +1,4 @@
-# GH3 Chart Studio 0.19.7.dev28 (review branch) — Wii chart workshop
+# GH3 Chart Studio 0.19.7.dev29 (review branch) — Wii chart workshop
 
 **Review workflow:** Apply settings from the Song List header, use Song actions or right-click for per-song tools, and use the Metadata review tab for batch metadata corrections and online lookup.
 
