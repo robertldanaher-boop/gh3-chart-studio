@@ -242,8 +242,8 @@ class CleanerPanel(QWidget):
         self.song_info.setWordWrap(True);self.song_info.horizontalHeader().setSectionResizeMode(4,QHeaderView.Stretch)
         self.song_info.setToolTip('All song-info edits for every scanned song. Click a row to open that song; use Edit song details… to change a value.')
         self.song_info.cellClicked.connect(self.open_song_info_row);self.detail_tabs.addTab(self.song_info,'Song info changes')
-        self.metadata_review=QTableWidget(0,4)
-        self.metadata_review.setHorizontalHeaderLabels(['Original folder','Filename','Song title *','Artist *'])
+        self.metadata_review=QTableWidget(0,5)
+        self.metadata_review.setHorizontalHeaderLabels(['Original folder','Filename','Song title *','Artist *','Evidence / confidence'])
         self.metadata_review.verticalHeader().hide()
         self.metadata_review.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.metadata_review.setToolTip('Edit missing title/artist here. Original source folder and filename are shown; hover for full path.')
@@ -403,27 +403,31 @@ class CleanerPanel(QWidget):
         from .metadata_intelligence import identity_key,source_pairs
         targets=[(i,r) for i,r in targets if issue_category(r)[0]==0 or any(identity_key(*pair)==identity_key(r['metadata'].get('Name'),r['metadata'].get('Artist')) for _,pair in source_pairs(r))]
         if not targets:self.status.setText('No unresolved or suspicious metadata to identify.');return
-        if QMessageBox.question(self,'Online metadata identification',f'Look up {len(targets)} unresolved or suspicious song identities in MusicBrainz? Only candidate artist/title text is sent. No audio or source paths are uploaded. Suggestions require review.')!=QMessageBox.Yes:return
+        if QMessageBox.question(self,'Online metadata identification',f'Assess {len(targets)} unresolved or suspicious song identities using filenames, folders, chart metadata and MusicBrainz? Only candidate artist/title text is sent. No audio or source paths are uploaded. Filename estimates and online matches require review.')!=QMessageBox.Yes:return
         self.start_metadata_lookup(targets)
 
     def start_metadata_lookup(self,targets):
-        from .metadata_intelligence import Ledger,MusicBrainz,identify,candidates
+        from .metadata_intelligence import Ledger,MusicBrainz,identify,candidates,title_candidates,local_suggestion,filename_review_suggestion
         ledger=Ledger();client=MusicBrainz(ledger)
         def work(cancel):
             results=[];outcomes={};failure='';processed=0
             for i,row in targets:
                 if cancel():break
-                try:
-                    suggestion=identify(row,ledger,client,cancel)
-                except (OSError,ValueError) as exc:
-                    failure=(type(exc).__name__+': '+str(exc)).replace('\n',' ')[:240]
-                    break  # retain completed work; do not call a service error 'no match'
+                if not failure:
+                    try:
+                        suggestion=identify(row,ledger,client,cancel)
+                    except (OSError,ValueError) as exc:
+                        failure=(type(exc).__name__+': '+str(exc)).replace('\n',' ')[:240]
+                if failure:
+                    suggestion=ledger.approved(row) or local_suggestion(row) or filename_review_suggestion(row)
+                    if not suggestion:continue
+                if cancel():break
                 if suggestion:
                     ledger.record(row,suggestion,'suggested')
-                    results.append((i,suggestion));outcomes[i]='Match found — review and apply'
+                    results.append((i,suggestion));outcomes[i]='Unverified filename estimate — verify artist and title' if suggestion['method'].startswith('Unverified') else 'Match found — review and apply'
                 else:
                     ledger.record(row,{},'unresolved')
-                    outcomes[i]='No unique exact match — enter title and artist manually' if candidates(row) else 'Not enough identifying information — enter title and artist manually'
+                    outcomes[i]='No unique exact match — enter title and artist manually' if candidates(row) or title_candidates(row) else 'Not enough identifying information — enter title and artist manually'
                 processed+=1
                 if self.owner.worker:self.owner.worker.progress.emit(processed,len(targets),Path(row['path']).parent.name)
             return results,outcomes,failure
@@ -440,7 +444,9 @@ class CleanerPanel(QWidget):
             self.render_metadata_review()
             self.detail_tabs.setCurrentWidget(self.metadata_page)
             unresolved=len(outcomes)-len(results)
-            self.status.setText(f'{len(results)} matched; {unresolved} unresolved; {len(targets)-len(outcomes)} not checked. '
+            estimates=sum(s['method'].startswith('Unverified') for _,s in results)
+            self.status.setText(f'{len(results)-estimates} matched; {unresolved} unresolved; {len(targets)-len(outcomes)} not checked. '
+                                +(f'{estimates} unverified filename estimate(s) — verify before applying. ' if estimates else '')
                                 +'Review matched values and click Apply metadata corrections. Unresolved songs still need a title and artist.'
                                 +(' Online lookup stopped: '+failure+'. Completed results retained; retry lookup when the service is available.' if failure else ''))
         self.owner.run_job('Identifying song metadata…',work,ready,True)
@@ -452,9 +458,9 @@ class CleanerPanel(QWidget):
             row=self.rows[i];path=Path(row['path'])
             suggestion=getattr(self,'metadata_suggestions',{}).get(i,{})
             outcome=getattr(self,'metadata_lookup_outcomes',{}).get(i,'')
-            for col,value in enumerate((path.parent.name,path.name,suggestion.get('Name',row['metadata'].get('Name','')),suggestion.get('Artist',row['metadata'].get('Artist','')))):
+            for col,value in enumerate((path.parent.name,path.name,suggestion.get('Name',row['metadata'].get('Name','')),suggestion.get('Artist',row['metadata'].get('Artist','')),suggestion.get('method',outcome))):
                 item=QTableWidgetItem(value);item.setToolTip(str(path)+('\nSuggested: '+suggestion['method'] if suggestion and col>=2 else '')+('\n'+outcome if outcome else ''))
-                if col<2:item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                if col not in (2,3):item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 table.setItem(line,col,item)
         self.detail_tabs.setTabText(self.detail_tabs.indexOf(self.metadata_page),f'Metadata review ({len(self.metadata_review_rows)})')
     def apply_metadata_review(self):

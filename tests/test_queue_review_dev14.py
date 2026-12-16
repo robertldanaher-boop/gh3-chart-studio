@@ -133,3 +133,27 @@ def test_metadata_service_error_preserves_matches_and_marks_unchecked(app,tmp_pa
         assert 'HTTP Error 503' in p.status.text()
         assert sum('Not checked' in v for v in p.metadata_lookup_outcomes.values())==2
     finally:w.close()
+
+
+def test_filename_estimate_visible_and_review_only_during_service_failure(app,tmp_path,monkeypatch):
+    import gh3studio.metadata_intelligence as mi
+    from urllib.error import HTTPError
+    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path/'appdata'))
+    root=tmp_path/'pack'
+    fixture(root/'Example Band - Example Song',metadata={'Name':'','Artist':''})
+    def unavailable(*args):
+        raise HTTPError('https://musicbrainz.org/',503,'Service unavailable',None,None)
+    monkeypatch.setattr(mi,'identify',unavailable)
+    w=Window();p=w.cleaner
+    try:
+        p.scan(root);wait(w)
+        assert issue_category(p.rows[0])[0]==0
+        p.start_metadata_lookup(list(enumerate(p.rows)));wait(w)
+        assert '1 unverified filename estimate' in p.status.text()
+        assert p.metadata_review.item(0,2).text()=='Example Song'
+        assert p.metadata_review.item(0,3).text()=='Example Band'
+        assert 'Unverified' in p.metadata_review.item(0,4).text()
+        assert issue_category(p.rows[0])[0]==0
+        p.metadata_apply.click();wait(w)
+        assert p.rows[0]['metadata']['Artist']=='Example Band' and not p.rows[0]['errors']
+    finally:w.close()

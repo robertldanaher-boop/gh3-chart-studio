@@ -1,3 +1,7 @@
+# v0.19.7.dev28 — Filename-assisted metadata review
+
+- Meaningful chart/audio filenames and song folders supply explicit artist/title candidates, with track prefixes and charter annotations handled conservatively. Generic instrument stems and pack/tier labels are excluded. Title-only MusicBrainz suggestions require complete uniquely matching results; possible instrument suffixes are only alternative queries. Explicit unverified filename estimates remain review-only, and conflicting pairs are not guessed. Metadata review displays evidence/confidence and local assessment continues on service failure. No automatic album/year guesses. Windows CI and real-machine confirmation pending.
+
 # v0.19.7.dev27 — Portable bytecode cache safety and metadata service diagnostics
 
 - Portable ZIP timestamps now use the source commit timestamp instead of a fixed date for every release. Startup clears only project bytecode caches before verifying changed source, avoiding stale version labels or mixed code when extracting over older releases. Metadata lookup retains completed matches and surfaces/logs the actual service failure and unchecked rows instead of a generic error. No changes to chart handling or metadata matching policy. Includes Dev26 model-view song-list redesign; real-machine rendering and Windows CI validation remain pending.
