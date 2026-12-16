@@ -9,6 +9,13 @@
 - Test 100, then 120, 150, and only then 200 songs if prior stages succeed; verify entire setlist navigation, tracks at the end, score saves and reload after Dolphin restart. Record compiled sizes and failure symptoms. Preserve original ISO and source songs. No assumed maximum from compression alone.
 - Keep experimental note-count/meter exports isolated and leave TheGHOST compilation to upstream. Destination-level deduplication across export sessions remains outstanding.
 
+### ISO capacity test — December 16, 2026 (Bob's report)
+
+- Original GH3 USA Rev 1 ISO exhibited locked setlists, $500 bonus-song prices despite FreeStore, and original cheat codes still active after ISO preparation. Exact cause was not established.
+- Switching to a Guitar Hero: Aerosmith Wii ISO resolved the reported locking/free-store issue. A 100-song compilation was built and played successfully in Dolphin. This is a user-reported runtime pass on that ISO base, not proof that all 100 tracks were individually played, that saves survive restart, that original GH3 behaves identically, or that real Wii hardware works.
+- Keep 100 as the default planning target. Preserve the working Aerosmith ISO and save backup; confirm final tier counts, compiled size, last-track playback, score persistence and clean-boot reload before escalating to the 120-song test.
+
+
 # v0.19.7.dev20 — One collection export
 
 - Normal exports from multiple source roots now share one destination with song folders directly underneath; one batch-wide collision reservation, cleanup log and summary. Single-source defaults unchanged. Combined default: GH3 output / Combined Songs. Validate destination against every source root. Time-signature and high-note-count experimental exports remain segregated. Preserve Dev19 changes. Windows CI and anonymous public download verification required.
