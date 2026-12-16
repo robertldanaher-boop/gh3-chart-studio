@@ -101,7 +101,7 @@ def check_complete_conversion(song):
     if any(n.lane>=4 for n in song.tracks['Medium']):raise ChartError('Medium must use four frets only')
 
 
-def fill_missing_tracks(song):
+def fill_missing_tracks(song, targets=('Easy','Medium','Hard','Expert')):
     """Fill only empty slots, using the hardest originally playable track.
     Never use a generated track as the source. Existing note lists are untouched.
     Copy source phrases and markers so regular compatibility cleanup can restore
@@ -112,7 +112,7 @@ def fill_missing_tracks(song):
     if source is None:raise ChartError('No supported playable guitar notes')
     result=deepcopy(song);generated={}
     for target,lanes in (('Easy',3),('Medium',4),('Hard',5),('Expert',5)):
-        if song.tracks.get(target):continue
+        if target not in targets or song.tracks.get(target):continue
         notes,transfers=nearest_fret_track(song.tracks[source],lanes)
         result.tracks[target]=notes
         result.phrases[target]=deepcopy(song.phrases.get(source,[]))

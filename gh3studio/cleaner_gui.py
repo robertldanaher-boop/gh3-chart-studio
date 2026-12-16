@@ -114,7 +114,7 @@ class CleanerPanel(QWidget):
             'PREPARE SONGS — Preserve and fill missing difficulties' if four_fret
             else 'CLEAN ONLY — Keep existing difficulties',
             'Preserves existing difficulties and fills missing tracks from the hardest authored source. Changes only exported copies.' if four_fret
-            else 'Cleans GH3 Wii compatibility without generating new Medium or Easy note patterns. Original files remain untouched.')
+            else 'Cleans GH3 Wii compatibility; optionally generate missing Medium only. Original files remain untouched.')
         outer.addWidget(self.workflow_heading)
         self.bulk_source=QComboBox();self.bulk_source.addItems(['Expert then Hard','Expert','Hard'])
         self.bulk_sustains=QCheckBox('Preserve Orange sustains (legacy modes)');self.bulk_sustains.setChecked(True)
@@ -185,12 +185,16 @@ class CleanerPanel(QWidget):
         self.pop_out_button.setAccessibleName('Pop out song list')
         self.pop_out_button.clicked.connect(self.toggle_queue_window)
         header.addWidget(self.pop_out_button)
+        self.generate_medium=QCheckBox('Generate challenging Medium for missing songs')
+        self.generate_medium.setToolTip('Only missing Medium tracks are generated from the hardest authored difficulty (Expert, Hard, then Easy). Existing Medium and other difficulties retain their normal cleanup. Apply settings to review before exporting.')
+        self.generate_medium.toggled.connect(self.settings_changed)
+        queue.addWidget(self.generate_medium);self.generate_medium.hide()
         row=QHBoxLayout();queue.addLayout(row)
         self.search=QLineEdit();self.search.setPlaceholderText('Find a song or artist…')
         # Text boxes would swallow a dropped folder as typed text (hiding every row or
         # replacing the output path); let the drop reach the window, which scans it.
         self.search.setAcceptDrops(False);self.search.textChanged.connect(self.filter_rows);row.addWidget(self.search,1)
-        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates','Time signature tests','High note count tests','Metadata required','SysEx review','Audio required']);self.filter.currentIndexChanged.connect(self.filter_changed);row.addWidget(self.filter)
+        self.filter=QComboBox();self.filter.addItems(['All songs','Needs help','Ready','Duplicates','Time signature tests','High note count tests','Metadata required','SysEx review','Audio required','Missing Medium']);self.filter.currentIndexChanged.connect(self.filter_changed);row.addWidget(self.filter)
         self.select_all=QPushButton('Select all');self.select_all.clicked.connect(lambda:self.set_checked(True));row.addWidget(self.select_all)
         self.select_ready=QPushButton('Ready only');self.select_ready.clicked.connect(lambda:self.set_checked(True,ready_only=True));row.addWidget(self.select_ready)
         self.select_ready.setToolTip('Check only songs that export with routine cleanup. Leaves out songs that need a fix, duplicates, and songs '
@@ -441,6 +445,8 @@ class CleanerPanel(QWidget):
                      open_note_mode=self.open_note_mode.currentData())
         if self.four_fret:
             options.update(fill_missing_difficulties=True,medium_source=self.bulk_source.currentText(),preserve_sustains=self.bulk_sustains.isChecked())
+        else:
+            options['fill_missing_medium']=self.generate_medium.isChecked()
         return options
     def settings_pending(self):
         return bool(self.rows) and (bool(self._shared_corrections) or self._adopted_pending or
@@ -450,6 +456,7 @@ class CleanerPanel(QWidget):
         pending=self.settings_pending()
         busy=self.owner.busy()
         self.apply_settings_button.setEnabled(not busy and pending)
+        self.generate_medium.setEnabled(not busy)
         self.apply_pending_button.setVisible(pending)
         self.apply_pending_button.setEnabled(not busy and pending)
         # The review approval is separate from the settings action. Never accept
@@ -508,7 +515,7 @@ class CleanerPanel(QWidget):
         compat=changed & {'strip_guitar_sysex','neutralize_odd_meters','reduce_dense'}
         targets=[(i,self._shared_corrections.get(i,r)) for i,r in enumerate(self.rows)
                  if Path(self._shared_corrections.get(i,r)['path']).suffix.lower() in ('.chart','.mid','.midi')
-                 and (i in self._shared_corrections or all_songs or ('open_note_mode' in changed and (r.get('open_note_count',0) or r.get('excluded_fret_count',0))) or any(compatibility_affected(r,k) for k in compat))]
+                 and (i in self._shared_corrections or all_songs or ('fill_missing_medium' in changed and r.get('source_missing_medium')) or ('open_note_mode' in changed and (r.get('open_note_count',0) or r.get('excluded_fret_count',0))) or any(compatibility_affected(r,k) for k in compat))]
         self.approve.setChecked(False)
         self.owner.goal='orange' if self.four_fret else 'clean'
         self.owner.log_line(f'APPLY_SETTINGS changed={sorted(changed)} affected={len(targets)} total={len(self.rows)}')
@@ -733,7 +740,7 @@ class CleanerPanel(QWidget):
         for i,row in enumerate(self.rows):
             text=' '.join([row['path'],*row['metadata'].values()]).casefold()
             duplicate=bool(row.get('duplicate_of'))
-            visible=(self.group_view is None or selection_group(row)==self.group_view) and (not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate and not row.get('meter_test')) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate) or (mode==4 and bool(row.get('meter_test')) and not duplicate) or (mode==5 and bool(row.get('high_note_count_test')) and not duplicate) or (mode==6 and issue_category(row)[0]==0) or (mode==7 and issue_category(row)[0]==1) or (mode==8 and issue_category(row)[0]==3))
+            visible=(self.group_view is None or selection_group(row)==self.group_view) and (not query or query in text) and (mode==0 or (mode==1 and bool(row['errors']) and not duplicate and not row.get('meter_test')) or (mode==2 and not row['errors'] and not duplicate) or (mode==3 and duplicate) or (mode==4 and bool(row.get('meter_test')) and not duplicate) or (mode==5 and bool(row.get('high_note_count_test')) and not duplicate) or (mode==6 and issue_category(row)[0]==0) or (mode==7 and issue_category(row)[0]==1) or (mode==8 and issue_category(row)[0]==3) or (mode==9 and bool(row.get('missing_medium')) and not duplicate))
             self.table.setRowHidden(i,not visible)
         if self.table.currentRow()>=0 and self.table.isRowHidden(self.table.currentRow()):
             self.table.clearSelection();self.table.setCurrentCell(-1,-1)
@@ -747,6 +754,10 @@ class CleanerPanel(QWidget):
         duplicates=sum(bool(r.get('duplicate_of')) for r in self.rows)
         high_count=sum(bool(r.get('high_note_count_test')) and not r.get('duplicate_of') for r in self.rows)
         self.selection_summary.setText(f'{checked} checked of {len(self.rows)} • {blocked} need action / queued'+(f' • {duplicates} duplicates' if duplicates else '')+(f' • {meter_count} set aside for meter tests' if meter_count else '')+(f' • {high_count} separate high-note-count tests' if high_count else '')+' • Selection applies to the whole queue')
+        missing=sum(bool(r.get('missing_medium')) and not r.get('duplicate_of') for r in self.rows)
+        if missing:self.selection_summary.setText(self.selection_summary.text()+f' • {missing} missing Medium')
+        self.generate_medium.setText(f'Generate challenging Medium for {missing} missing song(s)' if missing else 'Generate challenging Medium for missing songs')
+        self.generate_medium.setVisible(not self.four_fret and bool(missing or self.generate_medium.isChecked()))
         self.meter_test_button.setVisible(any(r.get('meter_test') and not r.get('duplicate_of') for r in self.rows))
         self.export_button.setText(f'Start cleaning · {checked} '+('song' if checked==1 else 'songs') if checked else 'Start cleaning')
         if self.four_fret:self.export_button.setText(f'Prepare && export · {checked} songs')
@@ -1042,6 +1053,8 @@ class CleanerPanel(QWidget):
         status=('Duplicate · skipped ('+duplicate['reason']+' as '+duplicate['path']+')' if duplicate else
                 'Set aside for time-signature testing' if row.get('meter_test') else
                 issue_category(row)[1]+': '+'; '.join(row['errors']) if row['errors'] else 'Ready · separate high-note-count test' if row.get('high_note_count_test') else ('Ready · '+str(len(row['changes']))+' repairs' if row['changes'] else 'Ready · no note repairs'))
+        if row.get('missing_medium') and not duplicate:status+=' · Medium missing'
+        elif row.get('difficulty_generation',{}).get('Medium') and not duplicate:status+=' · Medium generated'
         return [row['metadata'].get('Name','') or fallback,row['metadata'].get('Artist','') or '(missing)',status,row['path']]
     def set_row_cells(self,index,row,check_state):
         """Fill one table row in place, creating its items only the first time."""
@@ -1054,7 +1067,7 @@ class CleanerPanel(QWidget):
             item=self.table.item(index,col)
             if item is None:item=QTableWidgetItem();self.table.setItem(index,col,item)
             item.setText(value);item.setToolTip(value)
-            if col==3:item.setForeground(QBrush(QColor('#c9b98a' if row.get('duplicate_of') else '#ffb4a8' if row['errors'] else '#86dfba')))
+            if col==3:item.setForeground(QBrush(QColor('#c9b98a' if row.get('duplicate_of') else '#ffb4a8' if row['errors'] or row.get('missing_medium') else '#86dfba')))
     def render(self,preserve_selection=False):
         """Rebuild the whole queue (new scan). Edits use update_rows instead."""
         previous={self.rows[i]['path']:self.table.item(i,0).checkState() for i in range(min(len(self.rows),self.table.rowCount())) if self.table.item(i,0)} if preserve_selection else {}

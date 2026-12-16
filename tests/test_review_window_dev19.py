@@ -122,3 +122,29 @@ def test_song_list_context_menu_offers_pop_out(tmp_path,app,monkeypatch):
         panel.dock_queue()
     finally:
         w.close()
+
+
+def test_clean_prompts_and_generates_only_missing_medium(tmp_path,app):
+    from gh3studio.model import Note
+    source=tmp_path/'songs'
+    fixture(source/'Missing',{'Name':'Missing','Artist':'Artist'})
+    fixture(source/'Authored',{'Name':'Authored','Artist':'Artist'},tracks={'Expert':[Note(0,0),Note(192,4)],'Medium':[Note(0,3),Note(192,1)]})
+    w=Window();w.show();panel=w.cleaner;w.tabs.setCurrentWidget(panel)
+    try:
+        panel.scan(source);wait(w);app.processEvents()
+        assert not panel.generate_medium.isHidden() and '1 missing' in panel.generate_medium.text()
+        by_name={r['metadata']['Name']:r for r in panel.rows}
+        assert by_name['Missing']['missing_medium'] and not by_name['Authored']['missing_medium']
+        index=panel.filter.findText('Missing Medium');panel.filter.setCurrentIndex(index)
+        assert visible_names(panel)=={'Missing'}
+        authored=by_name['Authored']
+        panel.generate_medium.setChecked(True)
+        assert panel.settings_pending() and not w.busy()
+        panel.apply_settings();wait(w);app.processEvents()
+        by_name={r['metadata']['Name']:r for r in panel.rows}
+        assert by_name['Authored'] is authored
+        assert by_name['Missing']['difficulty_generation']['Medium']['source']=='Expert'
+        assert not by_name['Missing']['missing_medium']
+        assert not panel.settings_pending()
+    finally:
+        w.close()

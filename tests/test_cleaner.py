@@ -285,3 +285,31 @@ def test_scan_removes_track_number_prefix_but_manual_edit_wins(tmp_path):
     assert any('track-number prefix' in w for w in row['warnings'])
     edited=inspect_chart(path,metadata={'Name':'3. Song Title','Artist':'1. The Band'})
     assert edited['metadata']['Name']=='3. Song Title'  # a deliberate manual entry is kept
+
+
+def test_clean_reports_missing_medium_and_only_generates_on_opt_in(tmp_path):
+    path=fixture(tmp_path/'missing')
+    plain=inspect_chart(path)
+    assert not plain['errors'] and plain['missing_medium'] and plain['source_missing_medium']
+    assert not plain['song'].tracks.get('Medium')
+    filled=inspect_chart(path,fill_missing_medium=True)
+    assert not filled['errors'] and not filled['missing_medium'] and filled['source_missing_medium']
+    assert filled['difficulty_generation']['Medium']['source']=='Expert'
+    assert set(filled['song'].tracks)=={'Expert','Hard','Medium'}
+    assert filled['song'].tracks['Medium'] and max(n.lane for n in filled['song'].tracks['Medium'])<4
+    for d in ('Expert','Hard'):
+        assert filled['song'].tracks[d]==plain['song'].tracks[d]
+    assert filled['song'].tempos==plain['song'].tempos
+    assert {n.tick for n in filled['song'].tracks['Medium']}=={n.tick for n in plain['song'].tracks['Expert']}
+    assert not read_chart(path).tracks.get('Medium')
+
+
+def test_clean_opt_in_keeps_authored_medium_and_other_slots(tmp_path):
+    path=fixture(tmp_path/'authored',tracks={'Expert':[Note(0,4),Note(192,1)],'Medium':[Note(0,3),Note(192,1)]})
+    plain=inspect_chart(path)
+    filled=inspect_chart(path,fill_missing_medium=True)
+    assert not plain['errors'] and not filled['errors']
+    assert not filled['source_missing_medium'] and not filled['missing_medium']
+    assert not filled.get('difficulty_generation')
+    assert plain['song'].tracks==filled['song'].tracks
+    assert set(filled['song'].tracks)=={'Expert','Medium'}

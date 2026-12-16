@@ -1,3 +1,7 @@
+# v0.19.7.dev22 — Clean detects missing Medium and offers optional generation
+
+- Clean flags empty or absent Medium guitar tracks and shows a missing-Medium queue filter and count. Opt into challenging four-fret Medium from the hardest authored track; applies only to affected songs via the existing Apply settings & update review workflow without rediscovery. Existing Medium and other difficulty slots are not regenerated; source files unchanged. Generated tracks need gameplay review. Windows CI/public release validation pending.
+
 # v0.19.7.dev21 — Discoverable song list pop-out
 
 - Dedicated Song List header and short Pop Out button in both workspaces; Dock List when detached; right-click Pop Out Song List even over blank list space. Existing resize, maximize and session geometry retained. No scan or review changes when docking. Added tests for state preservation and context menu. Windows CI/public download verification required.

@@ -123,7 +123,7 @@ def _source_snapshot_current(snapshot,path,key):
     return current is not None and current==snapshot['inventory']
 
 
-def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False,keep_original_audio=True,meter_variant=None,source_snapshot=None,capture_source=False,open_note_mode='remove',fill_missing_difficulties=False):
+def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=None,preserve_sustains=True,strip_guitar_sysex=False,neutralize_odd_meters=False,fingerprint_cache=None,reduce_dense=False,keep_original_audio=True,meter_variant=None,source_snapshot=None,capture_source=False,open_note_mode='remove',fill_missing_difficulties=False,fill_missing_medium=False):
     path=Path(path).resolve()
     row={'path':str(path),'errors':[],'warnings':[],'changes':[],'metadata':{k:v for k,v in (metadata or {}).items() if k in FIELDS},'audio':str(audio) if audio else '','song':None,'hashes':{}}
     # Per-song timing (seconds) for the scan report: chart reading, audio checks,
@@ -303,10 +303,11 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             if not any(song.tracks.values()):raise ChartError('No supported playable guitar notes')
         row['changes']+=planned_song_info_changes(row,song.metadata,keep_original_audio)
         generated={}
-        if fill_missing_difficulties:
+        row['source_missing_medium']=not bool(song.tracks.get('Medium'))
+        if fill_missing_difficulties or (fill_missing_medium and row['source_missing_medium']):
             from .difficulty_set import fill_missing_tracks
             with scan_stage('fill-missing-difficulties',path):
-                song,generated=fill_missing_tracks(song)
+                song,generated=fill_missing_tracks(song, targets=('Easy','Medium','Hard','Expert') if fill_missing_difficulties else ('Medium',))
             row['difficulty_generation']=generated
             for difficulty,details in generated.items():
                 row['changes'].append(dict(action='generate missing '+difficulty,difficulty=difficulty,**details))
@@ -378,6 +379,11 @@ def inspect_chart(path,audio=None,metadata=None,sync_review=None,medium_source=N
             from .difficulty_set import check_complete_conversion
             check_complete_conversion(clean)
             row['difficulty_review']={d:dict(status='generated' if d in generated else 'preserved / compatibility checked',source=generated.get(d,{}).get('source',d),output_gems=len(clean.tracks[d]),original_gems=0 if d in generated else len(song.tracks[d])) for d in ('Easy','Medium','Hard','Expert')}
+        elif generated:
+            row['difficulty_review']={'Medium':dict(status='generated',source=generated['Medium']['source'],output_gems=len(clean.tracks['Medium']),original_gems=0)}
+        row['missing_medium']=not bool(clean.tracks.get('Medium'))
+        if row['missing_medium']:
+            row['warnings'].append('Missing Medium guitar notes: enable Generate challenging Medium for missing songs to create a four-fret track from the hardest available authored difficulty.')
         row['song']=clean if not row['errors'] else None
     except Exception as exc:row['errors'].append(str(exc))
     total=time.perf_counter()-started
