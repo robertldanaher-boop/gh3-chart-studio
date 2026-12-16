@@ -48,3 +48,19 @@ def test_corrupt_checkpoint_is_not_loaded(tmp_path):
     path.parent.mkdir(parents=True)
     path.write_bytes(b'bad compressed checkpoint')
     assert cache.load(folder) is None
+
+
+def test_checkpoint_missing_metadata_rechecks_after_approval(tmp_path,monkeypatch):
+    from gh3studio.metadata_intelligence import Ledger
+    monkeypatch.setenv('LOCALAPPDATA',str(tmp_path/'appdata'))
+    folder=tmp_path/'song';folder.mkdir()
+    chart=folder/'notes.chart';chart.write_text('chart')
+    audio=folder/'song.ogg';audio.write_bytes(b'audio')
+    row={'path':str(chart),'audio':str(audio),'metadata':{'Name':'Title','Artist':''},
+         'errors':['Missing Artist: enter and verify metadata'],'song':None,
+         'hashes':{str(chart.resolve()):'a'*64,str(audio.resolve()):'b'*64}}
+    cache=ScanCheckpoints(root=tmp_path/'cache')
+    cache.save(folder,row)
+    assert cache.load(folder)==row
+    assert Ledger().record(row,{'Name':'Title','Artist':'Artist','method':'manual'},'human approved')
+    assert cache.load(folder) is None

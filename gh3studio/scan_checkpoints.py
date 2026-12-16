@@ -89,6 +89,13 @@ class ScanCheckpoints:
             row=_decode(data['row'])
             if row.get('scan_status')=='failed':return None
             if _snapshot(folder,row.get('hashes',{}))!=data.get('snapshot'):return None
+            # A human-approved identity may have been recorded since this cached
+            # inspection. Recheck only affected rows; an unchanged file snapshot
+            # alone cannot prove that its metadata review is still current.
+            if row.get('audio') and row.get('path') and any(
+                    err.startswith(('Missing Name:', 'Missing Artist:')) for err in row.get('errors',[])):
+                from .metadata_intelligence import Ledger
+                if Ledger().approved(row) is not None:return None
             self.hits+=1
             return row
         except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
